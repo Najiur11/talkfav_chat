@@ -9,19 +9,19 @@ const { Server } = require('socket.io');
 const dns = require('dns').promises;
 const net = require('net');
 const { base32Encode, verifyTotp } = require('./lib/totp');          // 2FA code
-const { isPrivateIp } = require('./lib/net-safety');                 // SSRF suroksha
-// Push notification library (npm install korle pawa jabe; na thakle push bondho, baki sob chole)
+const { isPrivateIp } = require('./lib/net-safety');                 // SSRF protection
+// Push notification library (available after npm install; without it push is off, everything else works)
 let webpush = null;
 try { webpush = require('web-push'); } catch (e) { webpush = null; }
 require('dotenv').config();
 
 const app = express();
-// Render er moto host e app ekta proxy-r pichone chole. Kotogulo proxy (hop) ache seta bolle
-// Express ashol user er IP (req.ip) ber kore; keu nijer banano X-Forwarded-For pathaleo bokha banate parbe na.
-// .env: TRUST_PROXY=koyta hop (default 1). Thik sonkha dekhte admin hoye /api/admin/my-ip kholo.
+// On hosts like Render the app runs behind a proxy. Telling Express how many proxies (hops) there are
+// lets it work out the real user IP (req.ip); a forged X-Forwarded-For header from the client cannot fool it.
+// .env: TRUST_PROXY=number of hops (default 1). To check the right number, log in as admin and open /api/admin/my-ip.
 app.set('trust proxy', Math.max(0, parseInt(process.env.TRUST_PROXY || '1', 10) || 0));
-const server = http.createServer(app);                       // express + socket.io ek-i server e
-// kon kon site theke API / socket use kora jabe (nijer site + localhost). .env e ALLOWED_ORIGINS diye aro deya jay
+const server = http.createServer(app);                       // express + socket.io on the same server
+// Sites allowed to use the API / socket (our own site + localhost). Add more with ALLOWED_ORIGINS in .env
 const ALLOWED_ORIGINS = ['http://localhost:3000', 'https://talkfav-chat.onrender.com']
     .concat(String(process.env.ALLOWED_ORIGINS || '').split(',').map(x => x.trim()).filter(Boolean));
 const originOk = (origin, cb) => (!origin || ALLOWED_ORIGINS.includes(origin)) ? cb(null, true) : cb(null, false);
@@ -29,21 +29,21 @@ const io = new Server(server, { cors: { origin: originOk } });
 
 // Middleware
 app.use(cors({ origin: originOk }));
-app.disable('x-powered-by');                                   // "Express" lukai
+app.disable('x-powered-by');                                   // hide "Express"
 
-// nirapotta header (Helmet er moto, kono package chhara)
+// Security headers (like Helmet, without the extra package)
 app.use((req, res, next) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff');           // browser file er dhoron onuman korbe na
-    res.setHeader('X-Frame-Options', 'DENY');                     // onno site amader page iframe e dhukate parbe na
+    res.setHeader('X-Content-Type-Options', 'nosniff');           // the browser must not guess the file type
+    res.setHeader('X-Frame-Options', 'DENY');                     // other sites cannot put our pages in an iframe
     res.setHeader('Content-Security-Policy', "frame-ancestors 'none'; base-uri 'self'; object-src 'none'");
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(self), display-capture=(self)');
-    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');   // Google login popup chalbe
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');   // lets the Google login popup work
     if (req.headers['x-forwarded-proto'] === 'https') res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     next();
 });
 
-// ---------- Rate limit (ekjon beshi request dile kichukkhon atkano) ----------
+// ---------- Rate limit (block someone for a while after too many requests) ----------
 const rateBuckets = new Map();
 function rateLimit({ name, windowMs, max, key, message }) {
     return (req, res, next) => {
@@ -60,9 +60,9 @@ function rateLimit({ name, windowMs, max, key, message }) {
         next();
     };
 }
-// user er IP: shudhu Express er req.ip (trust proxy setting mene). X-Forwarded-For er prothom ta user nijei bananote pare, tai seta na
+// The user's IP: only Express's req.ip (follows the trust proxy setting). The first X-Forwarded-For entry can be made up by the user, so it is not used
 const clientIp = (req) => String(req.ip || (req.socket && req.socket.remoteAddress) || '').replace(/^::ffff:/, '');
-// purono bucket muche felo (memory jeno na bhore)
+// clear old buckets so memory does not fill up
 setInterval(() => { const now = Date.now(); for (const [k, b] of rateBuckets) if (now - b.start > 60 * 60 * 1000) rateBuckets.delete(k); }, 10 * 60 * 1000);
 
 const limitLogin = rateLimit({ name: 'login', windowMs: 15 * 60 * 1000, max: 10, message: 'Too many login attempts.',
@@ -74,50 +74,50 @@ app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 
 // ==========================================
-// Frontend: shudhu assets folder ar 3 ta page public
-// (age puro folder public chhilo, tai server.js / package.json o je keu dekhte parto)
+// Frontend: only the assets folder and the pages below are public
+// (the whole folder used to be public, so anyone could read server.js / package.json)
 // ==========================================
 app.use('/assets', express.static(path.join(__dirname, 'assets')));
 
 const sendPage = (file) => (req, res) => res.sendFile(path.join(__dirname, file));
-// prothom page: Landing (app er porichoy). Login page /index.html e
+// first page: Landing (introduces the app). The login page is at /index.html
 app.get('/', sendPage('landing.html'));
 app.get('/landing.html', sendPage('landing.html'));
 app.get('/index.html', sendPage('index.html'));
 app.get('/register.html', sendPage('register.html'));
 app.get('/dashboard.html', sendPage('dashboard.html'));
 app.get('/privacy.html', sendPage('privacy.html'));
-// QR / share link: /u/username -> app e sei manusher profile
+// QR / share link: /u/username -> that person's profile in the app
 app.get('/u/:username', (req, res) => {
     const u = String(req.params.username || '').replace(/[^a-zA-Z0-9_.]/g, '').slice(0, 30);
     res.redirect('/dashboard.html#u=' + encodeURIComponent(u));
 });
 
-// PWA: phone e app hisebe install (manifest + service worker + icon)
+// PWA: install as an app on phones (manifest + service worker + icons)
 app.get('/manifest.webmanifest', (req, res) => {
     res.type('application/manifest+json');
     res.sendFile(path.join(__dirname, 'manifest.webmanifest'));
 });
 app.get('/sw.js', (req, res) => {
-    res.set('Cache-Control', 'no-cache');                 // service worker sobsomoy notun ta check korbe
+    res.set('Cache-Control', 'no-cache');                 // the service worker always checks for a new version
     res.type('application/javascript');
     res.sendFile(path.join(__dirname, 'sw.js'));
 });
 app.get('/favicon.ico', (req, res) => res.sendFile(path.join(__dirname, 'assets', 'icons', 'favicon.ico')));
 
 // ==========================================
-// Database: PostgreSQL (Aiven). .env e DATABASE_URL lagbe
+// Database: PostgreSQL (Aiven). Needs DATABASE_URL in .env
 // ==========================================
 if (!process.env.DATABASE_URL) {
-    console.error('.env e DATABASE_URL nai! Aiven er Service URI ta DATABASE_URL=... hisebe dao.');
+    console.error('DATABASE_URL is missing in .env! Set it to your Aiven Service URI: DATABASE_URL=...');
     process.exit(1);
 }
 
-// URL er "sslmode" bad dei, nicher ssl setting ta-i kaj korbe
+// drop "sslmode" from the URL; the ssl setting below is what applies
 const dbUrl = new URL(process.env.DATABASE_URL);
 dbUrl.searchParams.delete('sslmode');
 
-// DB_CA_CERT dile certificate puro jachai hobe (beshi nirapod), na dile shudhu encrypted connection
+// With DB_CA_CERT the certificate is fully verified (safer); without it the connection is only encrypted
 const sslOption = process.env.DB_SSL === 'false'
     ? false
     : (process.env.DB_CA_CERT
@@ -134,11 +134,11 @@ const db = new Pool({
 db.on('error', (err) => console.error('Database error:', err.message));
 
 // ==========================================
-// Login token (HMAC-signed, 7 din valid) - kono extra package lage na
+// Login token (HMAC-signed, valid for 7 days) - no extra package needed
 // ==========================================
 const JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
 if (!process.env.JWT_SECRET) {
-    console.warn('WARNING: .env e JWT_SECRET nai. Server restart dile sobai logout hoye jabe. .env e JWT_SECRET=<lomba random lekha> dao.');
+    console.warn('WARNING: JWT_SECRET is missing in .env. Everyone will be logged out when the server restarts. Add JWT_SECRET=<a long random string> to .env.');
 }
 
 function signToken(userId, sid) {
@@ -148,7 +148,7 @@ function signToken(userId, sid) {
     return payload + '.' + sig;
 }
 
-// valid hole user id, nahole null
+// the user id if valid, otherwise null
 function verifyToken(token) {
     if (typeof token !== 'string') return null;
     const [payload, sig] = token.split('.');
@@ -169,9 +169,9 @@ function decodeToken(token) {
 }
 
 // ---------- Session (Active Sessions / logout / ban) ----------
-// protita login = ekta session (device). Token e session id thake; session bondho hole token o bondho
-const authCache = new Map();            // token er shesh ongsho -> { ok, uid, sid, at } (30 sec)
-const sessionTouched = new Map();       // sid -> shesh kokhon last_used update korechi
+// Each login = one session (device). The token carries the session id; when the session is closed the token stops working
+const authCache = new Map();            // end of the token -> { ok, uid, sid, at } (30 sec)
+const sessionTouched = new Map();       // sid -> when last_used was last updated
 
 async function authToken(token) {
     const data = decodeToken(token);
@@ -189,7 +189,7 @@ async function authToken(token) {
                 db.query('UPDATE sessions SET last_used = NOW() WHERE id = $1', [data.sid]).catch(() => {});
             }
         } else {
-            // purono token (session id chhara): "sob device theke logout" er age er hole bondho
+            // Old token (without a session id): invalid if issued before "log out of all devices"
             ok = !u.sessions_revoked_at || (data.iat && data.iat * 1000 > new Date(u.sessions_revoked_at).getTime());
         }
     }
@@ -207,7 +207,7 @@ async function createSession(userId, req) {
     return signToken(userId, sid);
 }
 
-// session bondho korle sei device er realtime connection o kete dei
+// Closing a session also cuts that device's realtime connection
 function kickSessions(userId, keepSid) {
     authCache.clear();
     for (const [, sk] of io.sockets.sockets) {
@@ -226,9 +226,9 @@ async function revokeSessions(userId, keepSid) {
 }
 
 // ==========================================
-// File upload: Cloudinary (chhobi, video, voice, PDF, document)
-// Browser sorasori Cloudinary te upload kore; server shudhu ekta "onumoti-potro" (signature) dey.
-// API secret kokhono browser e jay na.
+// File upload: Cloudinary (photos, video, voice, PDF, documents)
+// The browser uploads straight to Cloudinary; the server only gives it a "permission slip" (signature).
+// The API secret never reaches the browser.
 // ==========================================
 const CLOUD = {
     name: process.env.CLOUDINARY_CLOUD_NAME,
@@ -236,20 +236,20 @@ const CLOUD = {
     secret: process.env.CLOUDINARY_API_SECRET
 };
 const cloudReady = !!(CLOUD.name && CLOUD.key && CLOUD.secret);
-if (!cloudReady) console.warn('WARNING: Cloudinary er 3 ta .env value nai, file pathano kaj korbe na.');
+if (!cloudReady) console.warn('WARNING: the 3 Cloudinary values are missing in .env, sending files will not work.');
 
-// kon dhoron er file koto MB porjonto (Cloudinary free plan er shima mathay rekhe)
+// Max size in MB for each kind of file (kept within the Cloudinary free plan limits)
 const UPLOAD_LIMIT_MB = { image: 10, video: 50, audio: 10, file: 10 };
-// Cloudinary te audio-o "video" dhoron e rakhte hoy, ar PDF/Word/Excel holo "raw"
+// Cloudinary stores audio as "video" too, and PDF/Word/Excel as "raw"
 const CLOUD_RESOURCE = { image: 'image', video: 'video', audio: 'video', file: 'raw' };
 
-// Cloudinary er niyom: parameter gulo A-Z sajiye "&" diye jora, sheshe secret, tarpor SHA-1
+// Cloudinary's rule: sort the parameters A-Z, join them with "&", add the secret at the end, then SHA-1
 function cloudSign(params) {
     const str = Object.keys(params).sort().map(k => k + '=' + params[k]).join('&');
     return crypto.createHash('sha1').update(str + CLOUD.secret).digest('hex');
 }
 
-// unsend korle Cloudinary theke-o file muche felo (bhul hole shudhu log)
+// on unsend, delete the file from Cloudinary as well (only log if it fails)
 async function cloudDestroy(publicId, type) {
     if (!cloudReady || !publicId || !CLOUD_RESOURCE[type]) return;
     const timestamp = Math.floor(Date.now() / 1000);
@@ -262,7 +262,7 @@ async function cloudDestroy(publicId, type) {
     } catch (e) { console.error('Cloudinary delete failed:', e.message); }
 }
 
-// browser theke asha attachment ta ashol kina jachai: amader Cloudinary + ei user er folder
+// Check that an attachment sent by the browser is real: our Cloudinary + this user's folder
 function cleanAttachment(a, userId) {
     if (!a || typeof a !== 'object' || !cloudReady) return null;
     const type = Object.keys(UPLOAD_LIMIT_MB).includes(a.type) ? a.type : null;
@@ -283,9 +283,9 @@ function cleanAttachment(a, userId) {
 // ==========================================
 // Realtime (Socket.IO): online status, typing, instant message
 // ==========================================
-const onlineUsers = new Map();      // userId -> koyta socket (tab) connected
+const onlineUsers = new Map();      // userId -> how many sockets (tabs) are connected
 
-// ei user-er sob accepted friend-er id
+// ids of all accepted friends of this user
 async function friendIdsOf(userId) {
     const { rows } = await db.query(`
         SELECT DISTINCT CASE WHEN sender_id = $1 THEN receiver_id ELSE sender_id END AS friend_id
@@ -305,7 +305,7 @@ async function isFriend(a, b) {
     return rows.length > 0;
 }
 
-// duijoner je kono ekjon onnojon ke block korechhe kina
+// whether either of the two has blocked the other
 async function isBlockedEither(a, b) {
     const { rows } = await db.query(`
         SELECT 1 FROM user_blocks
@@ -316,7 +316,7 @@ async function isBlockedEither(a, b) {
 }
 
 // ---------- Group helper ----------
-// group + amar role (member na hole null)
+// the group + my role (null if not a member)
 async function groupAccess(groupId, userId) {
     const { rows } = await db.query(`
         SELECT g.*, gm.role, gm.muted FROM chat_groups g
@@ -335,7 +335,7 @@ function emitMany(ids, event, payload) {
     [...new Set(ids)].forEach(id => { if (id) emitToUser(id, event, payload); });
 }
 
-// group e "Rahim added Karim" dhoroner message (sobai dekhe)
+// group messages like "Rahim added Karim" (everyone sees them)
 async function systemMessage(groupId, actorId, text) {
     const { rows } = await db.query(
         'INSERT INTO messages (sender_id, group_id, message, is_system) VALUES ($1, $2, $3, TRUE) RETURNING id',
@@ -344,7 +344,7 @@ async function systemMessage(groupId, actorId, text) {
     emitMany(await groupMemberIds(groupId), 'group:message', { group_id: groupId, id: rows[0].id, sender_id: actorId, system: true });
 }
 
-// message ta ke ke dekhte pare: DM hole duijon, group hole sob member (na parle null)
+// Who can see the message: both people in a DM, every member in a group (null if not allowed)
 async function messageAccess(messageId, userId, allowDeleted) {
     const { rows } = await db.query(
         'SELECT id, sender_id, receiver_id, group_id, deleted_at, is_system, attachment_public_id, attachment_type FROM messages WHERE id = $1',
@@ -363,7 +363,7 @@ async function messageAccess(messageId, userId, allowDeleted) {
     return m;
 }
 
-// socket er code callback style e lekha, tai ei duita wrapper
+// the socket code is written in callback style, hence these two wrappers
 function getFriendIds(userId, cb) { friendIdsOf(userId).then(cb, () => cb([])); }
 function areFriends(a, b, cb) { isFriend(a, b).then(cb, () => cb(false)); }
 
@@ -372,8 +372,8 @@ function emitToUser(userId, event, payload) {
 }
 
 // ==========================================
-// Push Notification (app bondho thakleo phone e notification)
-// .env: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (mailto:tomar@email.com)
+// Push Notification (notifications on the phone even when the app is closed)
+// .env: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (mailto:you@email.com)
 // ==========================================
 const VAPID = { pub: process.env.VAPID_PUBLIC_KEY, priv: process.env.VAPID_PRIVATE_KEY, subject: process.env.VAPID_SUBJECT || 'mailto:admin@talkfav.app' };
 let pushReady = false;
@@ -381,7 +381,7 @@ if (webpush && VAPID.pub && VAPID.priv) {
     try { webpush.setVapidDetails(VAPID.subject, VAPID.pub, VAPID.priv); pushReady = true; }
     catch (e) { console.error('VAPID setup failed:', e.message); }
 } else {
-    console.warn('WARNING: Push notification bondho (web-push install / VAPID key nai).');
+    console.warn('WARNING: Push notifications are off (web-push not installed / no VAPID keys).');
 }
 
 function previewText(message, attType, attName) {
@@ -396,7 +396,7 @@ function previewText(message, attType, attName) {
     return 'New message';
 }
 
-// je user ra ekhon online na (app khola nei), shudhu tader phone e push
+// push only to users who are not online right now (app not open)
 async function sendPush(userIds, payload) {
     if (!pushReady) return;
     const targets = [...new Set(userIds)].filter(id => id && !onlineUsers.has(id));
@@ -409,23 +409,23 @@ async function sendPush(userIds, payload) {
     await Promise.all(subs.map(sub =>
         webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, body, { TTL: 3600 })
             .catch(err => {
-                // device theke unsubscribe hoye gechhe -> muche felo
+                // unsubscribed on the device -> delete it
                 if (err.statusCode === 404 || err.statusCode === 410) db.query('DELETE FROM push_subscriptions WHERE id = $1', [sub.id]).catch(() => {});
             })
     ));
 }
 
-// friend er chat mute kora kina
+// whether the chat with this friend is muted
 async function isDmMuted(userId, friendId) {
     const { rows } = await db.query("SELECT muted FROM chat_settings WHERE user_id = $1 AND chat_type = 'u' AND chat_id = $2", [userId, friendId]);
     return !!(rows[0] && rows[0].muted);
 }
 
-// ---------- audio/video call (shudhu signaling; audio/video browser to browser) ----------
+// ---------- audio/video call (signaling only; audio/video goes browser to browser) ----------
 const activeCalls = new Map();      // userId -> call { caller, callee, accepted, timer }
 
 function finishCall(call, reason) {
-    if (call.finished) return;                          // duibar shesh na hoy
+    if (call.finished) return;                          // do not end twice
     call.finished = true;
     clearTimeout(call.timer);
     clearTimeout(call.dropTimer);
@@ -434,7 +434,7 @@ function finishCall(call, reason) {
     emitToUser(call.caller, 'call:ended', { from: call.callee, reason });
     emitToUser(call.callee, 'call:ended', { from: call.caller, reason });
 
-    // Call History: dhorle "answered", na dhorle "missed", kete dile "rejected"
+    // Call History: picked up = "answered", not picked up = "missed", declined = "rejected"
     const status = call.accepted ? 'answered' : (reason === 'rejected' ? 'rejected' : 'missed');
     saveCallEnd(call, status);
 }
@@ -459,7 +459,7 @@ function saveCallEnd(call, status) {
     }).catch(err => console.error('call log failed:', err.message));
 }
 
-// je dhorte parlo na (offline / busy) tar jonno shorasori "missed" lekha
+// for someone who could not pick up (offline / busy), save "missed" straight away
 function saveMissedCall(caller, callee, video) {
     db.query(
         "INSERT INTO calls (caller_id, callee_id, video, status, ended_at) VALUES ($1, $2, $3, 'missed', NOW())",
@@ -475,7 +475,7 @@ function saveMissedCall(caller, callee, video) {
     }).catch(err => console.error('call log failed:', err.message));
 }
 
-// login token chhara socket connect hobe na (session bondho / ban holeo na)
+// a socket cannot connect without a login token (nor with a closed session or a ban)
 io.use(async (socket, next) => {
     try {
         const a = await authToken(socket.handshake.auth && socket.handshake.auth.token);
@@ -495,8 +495,8 @@ io.on('connection', (socket) => {
     const count = (onlineUsers.get(userId) || 0) + 1;
     onlineUsers.set(userId, count);
 
-    // nijer online friend der list pathao + friend der bolo "ami online"
-    // je friend "Online lukao" chalu korechhe, take online dekhabo na
+    // send my list of online friends + tell my friends "I am online"
+    // friends who turned on "Hide online status" are not shown as online
     const sendPresence = () => getFriendIds(userId, async (friendIds) => {
         const on = friendIds.filter(id => onlineUsers.has(id));
         let hidden = [];
@@ -515,9 +515,9 @@ io.on('connection', (socket) => {
 
     socket.on('presence:request', sendPresence);
 
-    // typing: from onno keu fake korte parbe na (socket-er user id thekei nei)
+    // typing: nobody can fake "from" (it comes from the socket's own user id)
     socket.on('typing', (data) => {
-        // group e typing: baki sob member ke
+        // typing in a group: to all other members
         const gid = parseInt(data && data.group_id, 10);
         if (gid) {
             groupAccess(gid, userId).then(g => {
@@ -562,7 +562,7 @@ io.on('connection', (socket) => {
         clearTimeout(call.timer);
         if (call.dbReady) call.dbReady.then(id => id && db.query("UPDATE calls SET status = 'answered', answered_at = NOW() WHERE id = $1", [id])).catch(() => {});
         emitToUser(call.caller, 'call:accepted', { from: userId });
-        emitToUser(userId, 'call:handled', {});         // callee-r onno tab e ring bondho
+        emitToUser(userId, 'call:handled', {});         // stop the ringing in the callee's other tabs
     });
 
     socket.on('call:reject', () => {
@@ -580,7 +580,7 @@ io.on('connection', (socket) => {
         if (call) finishCall(call, 'ended');
     });
 
-    // offer / answer / ice candidate: shudhu call-er opor-pasher user ke
+    // offer / answer / ice candidate: only to the other person in the call
     socket.on('call:signal', (data) => {
         const call = activeCalls.get(userId);
         if (!call || !call.accepted || !data || !data.data) return;
@@ -593,13 +593,13 @@ io.on('connection', (socket) => {
         const left = (onlineUsers.get(userId) || 1) - 1;
         if (left > 0) { onlineUsers.set(userId, left); return; }
         onlineUsers.delete(userId);
-        // shesh kokhon online chhilo (Last Seen)
+        // when they were last online (Last Seen)
         db.query('UPDATE users SET last_seen_at = NOW() WHERE id = $1', [userId]).catch(() => {});
         const dropped = activeCalls.get(userId);
         if (dropped) {
             if (!dropped.accepted) finishCall(dropped, 'disconnected');
             else {
-                // Reconnect: internet ektu chole gele 20 sec opekkha, abar ashle call chalu thakbe
+                // Reconnect: if the internet drops for a moment, wait 20 sec; if they come back the call continues
                 clearTimeout(dropped.dropTimer);
                 dropped.dropTimer = setTimeout(() => {
                     if (!onlineUsers.has(userId)) finishCall(dropped, 'disconnected');
@@ -613,7 +613,7 @@ io.on('connection', (socket) => {
 });
 
 // ==========================================
-// Table gulo (na thakle) toiri kora - server chalu holei ekbar
+// Create the tables (if missing) - once, when the server starts
 // ==========================================
 async function setupDatabase() {
     await db.query(`
@@ -656,10 +656,10 @@ async function setupDatabase() {
         )`);
     console.log('Messages table ready!');
 
-    // Last Seen: shesh kokhon online chhilo
+    // Last Seen: when they were last online
     await db.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ');
 
-    // Block: blocker_id je block korechhe, blocked_id jake
+    // Block: blocker_id is who blocked, blocked_id is who got blocked
     await db.query(`
         CREATE TABLE IF NOT EXISTS user_blocks (
             blocker_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -668,7 +668,7 @@ async function setupDatabase() {
             PRIMARY KEY (blocker_id, blocked_id)
         )`);
 
-    // Report: Aiven er SQL editor e "SELECT * FROM user_reports" diye dekha jabe
+    // Report: viewable in Aiven's SQL editor with "SELECT * FROM user_reports"
     await db.query(`
         CREATE TABLE IF NOT EXISTS user_reports (
             id SERIAL PRIMARY KEY,
@@ -679,7 +679,7 @@ async function setupDatabase() {
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )`);
 
-    // file pathanor jonno notun column (age theke table thakleo jog hobe)
+    // new columns for sending files (added even if the table already exists)
     const attachmentColumns = [
         'attachment_url TEXT', 'attachment_type VARCHAR(10)', 'attachment_name TEXT',
         'attachment_size INT', 'attachment_mime VARCHAR(100)', 'attachment_public_id TEXT',
@@ -714,13 +714,13 @@ async function setupDatabase() {
             PRIMARY KEY (group_id, user_id)
         )`);
     await db.query('CREATE INDEX IF NOT EXISTS idx_group_members_user ON group_members (user_id)');
-    // group er message o eki "messages" table e: receiver_id khali, group_id bhora
+    // group messages live in the same "messages" table: receiver_id empty, group_id set
     await db.query('ALTER TABLE messages ADD COLUMN IF NOT EXISTS group_id INT REFERENCES chat_groups(id) ON DELETE CASCADE');
     await db.query('ALTER TABLE messages ADD COLUMN IF NOT EXISTS is_system BOOLEAN NOT NULL DEFAULT FALSE');
     await db.query('ALTER TABLE messages ALTER COLUMN receiver_id DROP NOT NULL');
     await db.query('CREATE INDEX IF NOT EXISTS idx_messages_group ON messages (group_id, id)');
 
-    // "Delete for me": ke kon message nijer kach theke lukiyeche
+    // "Delete for me": which messages each user has hidden for themselves
     await db.query(`
         CREATE TABLE IF NOT EXISTS message_hidden (
             user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -728,7 +728,7 @@ async function setupDatabase() {
             PRIMARY KEY (user_id, message_id)
         )`);
 
-    // Reaction: protita user ek message e ekta reaction (love/haha/like/wow/fire)
+    // Reaction: each user can give one reaction per message (love/haha/like/wow/fire)
     await db.query(`
         CREATE TABLE IF NOT EXISTS message_reactions (
             message_id INT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
@@ -737,12 +737,12 @@ async function setupDatabase() {
             PRIMARY KEY (message_id, user_id)
         )`);
 
-    // index: onek message holeo query druto thakbe
+    // indexes: queries stay fast even with many messages
     await db.query('CREATE INDEX IF NOT EXISTS idx_messages_pair ON messages (sender_id, receiver_id)');
     await db.query('CREATE INDEX IF NOT EXISTS idx_messages_unread ON messages (receiver_id, is_read)');
     await db.query('CREATE INDEX IF NOT EXISTS idx_friend_sender ON friend_requests (sender_id)');
     await db.query('CREATE INDEX IF NOT EXISTS idx_friend_receiver ON friend_requests (receiver_id)');
-    // ---- porer feature gulo (base table gulo toiri howar por, notun database eo cholbe) ----
+    // ---- later features (after the base tables, so a fresh database works too) ----
     // Cover photo (Cloudinary)
     await db.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS cover TEXT');
     await db.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS cover_public_id TEXT');
@@ -762,14 +762,14 @@ async function setupDatabase() {
         )`);
     await db.query('CREATE INDEX IF NOT EXISTS idx_calls_caller ON calls (caller_id)');
     await db.query('CREATE INDEX IF NOT EXISTS idx_calls_callee ON calls (callee_id)');
-    // server bondho hoye gele je call "ringing" e atke chhilo
+    // calls left "ringing" when the server stopped
     await db.query("UPDATE calls SET status = 'missed', ended_at = NOW() WHERE status = 'ringing'");
 
     // Google Login
     await db.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS google_id TEXT');
     await db.query('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google ON users (google_id) WHERE google_id IS NOT NULL');
 
-    // Push Notification: protita device er subscription
+    // Push Notification: each device's subscription
     await db.query(`
         CREATE TABLE IF NOT EXISTS push_subscriptions (
             id SERIAL PRIMARY KEY,
@@ -781,7 +781,7 @@ async function setupDatabase() {
         )`);
     await db.query('CREATE INDEX IF NOT EXISTS idx_push_user ON push_subscriptions (user_id)');
 
-    // @Mention: kake kake daka hoyeche
+    // @Mention: who was mentioned
     await db.query('ALTER TABLE messages ADD COLUMN IF NOT EXISTS mentions INT[]');
 
     // Poll
@@ -812,7 +812,7 @@ async function setupDatabase() {
             PRIMARY KEY (user_id, message_id)
         )`);
 
-    // Pin / Archive / Mute chat (protita user er nijer setting). chat_type: 'u' = friend, 'g' = group
+    // Pin / Archive / Mute chat (each user's own setting). chat_type: 'u' = friend, 'g' = group
     await db.query(`
         CREATE TABLE IF NOT EXISTS chat_settings (
             user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -831,11 +831,11 @@ async function setupDatabase() {
     await db.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS links TEXT[]');
     await db.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS is_demo BOOLEAN NOT NULL DEFAULT FALSE');
     await db.query('ALTER TABLE chat_settings ADD COLUMN IF NOT EXISTS favorite BOOLEAN NOT NULL DEFAULT FALSE');
-    // aage theke thaka user der jonno nam theke @username banai (talkfav_12 er moto)
+    // give existing users an @username made from their name (like talkfav_12)
     const { rows: noName } = await db.query('SELECT id, name, email FROM users WHERE username IS NULL LIMIT 5000');
     for (const u of noName) await assignUsername(u);
 
-    // Speed: beshi khoja jayga gulote index
+    // Speed: indexes on the most searched columns
     const idx = [
         'CREATE INDEX IF NOT EXISTS idx_users_email_lower ON users (LOWER(email))',
         'CREATE INDEX IF NOT EXISTS idx_messages_sender_receiver_id ON messages (sender_id, receiver_id, id)',
@@ -848,7 +848,7 @@ async function setupDatabase() {
     ];
     for (const q of idx) { try { await db.query(q); } catch (e) { console.error('index failed:', e.message); } }
 
-    // Error log (server + browser er bhul)
+    // Error log (server + browser errors)
     await db.query(`
         CREATE TABLE IF NOT EXISTS error_logs (
             id SERIAL PRIMARY KEY,
@@ -893,7 +893,7 @@ async function setupDatabase() {
         )`);
     await db.query('ALTER TABLE user_reports ADD COLUMN IF NOT EXISTS resolved BOOLEAN NOT NULL DEFAULT FALSE');
 
-    // Email jachai: notun account er email ta ashol-e tar kina (code diye). Age theke thaka account gulo "jachai kora" dhora hoy
+    // Email verification: proves the email of a new account really belongs to its owner (by code). Existing accounts count as verified
     await db.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT TRUE');
     await db.query('ALTER TABLE users ALTER COLUMN email_verified SET DEFAULT FALSE');
     await db.query(`
@@ -917,11 +917,11 @@ async function setupDatabase() {
         )`);
     await db.query('CREATE INDEX IF NOT EXISTS idx_scheduled_due ON scheduled_messages (send_at)');
 
-    // Disappearing messages: meyad shesh hole message muche jabe
+    // Disappearing messages: messages are deleted when their time runs out
     await db.query('ALTER TABLE messages ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ');
     await db.query('CREATE INDEX IF NOT EXISTS idx_messages_expires ON messages (expires_at) WHERE expires_at IS NOT NULL');
     await db.query('ALTER TABLE chat_groups ADD COLUMN IF NOT EXISTS disappear_seconds INT NOT NULL DEFAULT 0');
-    // friend er sathe chat er timer (duijoner jonno eki): user_a < user_b
+    // chat timer with a friend (the same for both): user_a < user_b
     await db.query(`
         CREATE TABLE IF NOT EXISTS dm_settings (
             user_a INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -929,7 +929,7 @@ async function setupDatabase() {
             disappear_seconds INT NOT NULL DEFAULT 0,
             PRIMARY KEY (user_a, user_b)
         )`);
-    // Chat wallpaper (protita user er nijer, chat onujayi). chat_type 'a' = sob chat er default
+    // Chat wallpaper (each user's own, per chat). chat_type 'a' = default for all chats
     await db.query('ALTER TABLE chat_settings ADD COLUMN IF NOT EXISTS wallpaper TEXT');
 
     // Privacy settings
@@ -938,7 +938,7 @@ async function setupDatabase() {
     await db.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_visibility VARCHAR(10) NOT NULL DEFAULT 'everyone'");
     await db.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS read_receipts BOOLEAN NOT NULL DEFAULT TRUE');
 
-    // Status / Story (24 ghonta)
+    // Status / Story (24 hours)
     await db.query(`
         CREATE TABLE IF NOT EXISTS statuses (
             id SERIAL PRIMARY KEY,
@@ -960,7 +960,7 @@ async function setupDatabase() {
             PRIMARY KEY (status_id, viewer_id)
         )`);
 
-    // Link Preview cache: eki link bar bar ana lagbe na
+    // Link Preview cache: no need to fetch the same link again and again
     await db.query(`
         CREATE TABLE IF NOT EXISTS link_previews (
             url TEXT PRIMARY KEY,
@@ -972,7 +972,7 @@ async function setupDatabase() {
 }
 
 // ==========================================
-// Login check: register/login chhara sob /api e token lagbe
+// Login check: every /api route except register/login needs a token
 // ==========================================
 const PUBLIC_API = ['/register', '/login', '/config', '/auth/google', '/auth/forgot', '/auth/reset', '/auth/2fa', '/logs/client', '/auth/demo',
     '/auth/verify-email', '/auth/verify-email/resend'];
@@ -988,8 +988,8 @@ app.use('/api', async (req, res, next) => {
     } catch (e) { res.status(500).json({ message: 'Server error. Please try again.' }); }
 });
 
-// Demo account sobai mile use kore: nam/chhobi/username bodlano, file upload, status deya bondho
-// (nahole ekjon visitor er rakha jinish porer visitor ra dekhto)
+// Everyone shares the demo account: changing name/photo/username, uploading files and posting statuses are blocked
+// (otherwise the next visitors would see what an earlier visitor left behind)
 const DEMO_BLOCKED = ['/users/profile', '/users/avatar', '/users/cover', '/upload/sign', '/statuses'];
 app.use('/api', async (req, res, next) => {
     if (req.method !== 'POST' || !req.userId || !DEMO_BLOCKED.includes(req.path)) return next();
@@ -999,15 +999,15 @@ app.use('/api', async (req, res, next) => {
     } catch (e) { res.status(500).json({ message: 'Server error. Please try again.' }); }
 });
 
-// URL e deya id nijer id na hole block
+// block if the id in the URL is not your own
 const sameUser = (req, res, id) => {
     if (String(id) === String(req.userId)) return true;
     res.status(403).json({ message: 'Not allowed.' });
     return false;
 };
 
-// async route e kono error hole: terminal e log + user ke shudhu ekta sadharon message
-// (database er bhitorer tottho bahire jabe na)
+// If an async route throws: log it in the terminal + show the user only a generic message
+// (database internals never leak out)
 const handle = (fn) => async (req, res) => {
     try {
         await fn(req, res);
@@ -1030,7 +1030,7 @@ app.post('/api/register', limitRegister, handle(async (req, res) => {
     if (!name || !email || !phone || !password) {
         return res.status(400).json({ message: 'Please fill in all required fields.' });
     }
-    // server o jachai kore (browser er jachai bypass kora jay)
+    // the server checks too (the browser's checks can be bypassed)
     if (name.length > 100) return res.status(400).json({ message: 'Name is too long.', field: 'name' });
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 255) return res.status(400).json({ message: 'Please enter a valid email address.', field: 'email' });
     if (!/^[+\d][\d\s()-]{5,29}$/.test(phone)) return res.status(400).json({ message: 'Please enter a valid phone number.', field: 'phone' });
@@ -1064,10 +1064,10 @@ app.post('/api/login', limitLoginIp, limitLogin, handle(async (req, res) => {
     if (!isMatch) return res.status(400).json({ message: 'Wrong password. Please try again.', field: 'password' });
     if (user.banned) return res.status(403).json({ message: 'This account has been suspended.' });
 
-    // email ekhono jachai hoyni: email e code pathai, code dile tarpor login
+    // email not verified yet: send a code by email, log in after the code is entered
     if (!user.email_verified) {
         if (!mailReady) {
-            // email pathanor setup nai (local e chalano): jachai chhara-i cholbe
+            // email sending is not set up (running locally): skip verification
             await db.query('UPDATE users SET email_verified = TRUE WHERE id = $1', [user.id]);
         } else {
             try { await sendVerifyCode(user, false); }
@@ -1085,11 +1085,11 @@ app.post('/api/login', limitLoginIp, limitLogin, handle(async (req, res) => {
 // ==========================================
 app.get('/api/users/search', handle(async (req, res) => {
     let query = String(req.query.query || '').trim();
-    if (query.startsWith('@')) query = query.slice(1);          // @username diye khoja
+    if (query.startsWith('@')) query = query.slice(1);          // search by @username
     if (!query) return res.status(200).json({ users: [] });
-    // ILIKE = boro/choto hater okkhor er parthokko chhara khoje
-    // relation: friend / sent (ami pathiyechi) / received (se pathiyechhe) / none
-    // block kora (je kono dik theke) manush search e ashbe na
+    // ILIKE = case-insensitive search
+    // relation: friend / sent (I sent it) / received (they sent it) / none
+    // blocked people (in either direction) do not appear in search
     const { rows } = await db.query(`
         SELECT u.id, u.name, u.country, u.username,
                CASE WHEN u.avatar_visibility = 'friends' AND COALESCE(fr.status, '') <> 'accepted' THEN NULL ELSE u.avatar END AS avatar,
@@ -1107,7 +1107,7 @@ app.get('/api/users/search', handle(async (req, res) => {
               WHERE (b.blocker_id = $2 AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = $2))
         ORDER BY u.name LIMIT 30
     `, ['%' + query.replace(/[\\%_]/g, '\\$&') + '%', req.userId, query.toLowerCase()]);
-    // email kauke dekhai na; email diye khujle shudhu puro email hubohu mille pawa jay
+    // emails are never shown; searching by email only matches the exact full email
     res.status(200).json({ users: rows });
 }));
 
@@ -1119,12 +1119,12 @@ app.post('/api/friend-request/send', handle(async (req, res) => {
     const sender_id = req.userId;
     const receiver_id = parseInt(req.body.receiver_id, 10);
     if (!receiver_id || receiver_id === sender_id) return res.status(400).json({ message: 'Invalid user.' });
-    // block thakle request jabe na (ke block korechhe seta bola hoy na)
+    // no request if there is a block (we never say who blocked whom)
     if (await isBlockedEither(sender_id, receiver_id)) {
         return res.status(403).json({ message: "You can't send a friend request to this user." });
     }
 
-    // duijoner moddhe age theke request ba friendship ache kina (je-i pathak)
+    // whether a request or friendship already exists between the two (whoever sent it)
     const { rows } = await db.query(`
         SELECT sender_id, status FROM friend_requests
         WHERE (sender_id = $1 AND receiver_id = $2) OR (sender_id = $2 AND receiver_id = $1)
@@ -1157,7 +1157,7 @@ app.get('/api/friend-request/pending/:userId', handle(async (req, res) => {
 app.post('/api/friend-request/accept', handle(async (req, res) => {
     const request_id = parseInt(req.body.request_id, 10);
     if (!request_id) return res.status(400).json({ message: 'request_id is required' });
-    // shudhu je receiver, se-i accept korte parbe
+    // only the receiver can accept
     const { rows } = await db.query(`
         UPDATE friend_requests SET status = 'accepted'
         WHERE id = $1 AND receiver_id = $2 AND status = 'pending'
@@ -1183,7 +1183,7 @@ app.get('/api/friends/:userId', handle(async (req, res) => {
     res.status(200).json({ friends: rows });
 }));
 
-// Ami je request pathiyechi (Cancel korar jonno)
+// Requests I have sent (so I can cancel them)
 app.get('/api/friend-request/sent/:userId', handle(async (req, res) => {
     if (!sameUser(req, res, req.params.userId)) return;
     const { rows } = await db.query(`
@@ -1196,7 +1196,7 @@ app.get('/api/friend-request/sent/:userId', handle(async (req, res) => {
     res.status(200).json({ requests: rows });
 }));
 
-// Reject: ami receiver, je pathiyechhe tar id
+// Reject: I am the receiver; the id of the person who sent it
 app.post('/api/friend-request/decline', handle(async (req, res) => {
     const sender_id = parseInt(req.body.sender_id, 10);
     if (!sender_id) return res.status(400).json({ message: 'sender_id is required' });
@@ -1210,7 +1210,7 @@ app.post('/api/friend-request/decline', handle(async (req, res) => {
     res.status(200).json({ ok: true, message: 'Request rejected.' });
 }));
 
-// Cancel: ami sender, jake pathiyechi tar id
+// Cancel: I am the sender; the id of the person I sent it to
 app.post('/api/friend-request/cancel', handle(async (req, res) => {
     const receiver_id = parseInt(req.body.receiver_id, 10);
     if (!receiver_id) return res.status(400).json({ message: 'receiver_id is required' });
@@ -1224,7 +1224,7 @@ app.post('/api/friend-request/cancel', handle(async (req, res) => {
     res.status(200).json({ ok: true, message: 'Request cancelled.' });
 }));
 
-// Remove Friend: je-i age request pathak, dui dikei check
+// Remove Friend: check both directions, whoever sent the request
 app.post('/api/friends/unfriend', handle(async (req, res) => {
     const friend_id = parseInt(req.body.friend_id, 10);
     if (!friend_id) return res.status(400).json({ message: 'friend_id is required' });
@@ -1240,7 +1240,7 @@ app.post('/api/friends/unfriend', handle(async (req, res) => {
     res.status(200).json({ ok: true, message: 'Friend removed.' });
 }));
 
-// duijoner moddhe call cholle seta bondho (unfriend / block er por)
+// end any call between the two (after unfriend / block)
 function endCallBetween(a, b) {
     const call = activeCalls.get(a);
     if (call && (call.caller === b || call.callee === b)) finishCall(call, 'ended');
@@ -1250,7 +1250,7 @@ function endCallBetween(a, b) {
 // 4b. BLOCK / UNBLOCK / REPORT / PROFILE
 // ==========================================
 
-// Block: friendship + request muche jay, ar keu karo kache message/call/request pathate parbe na
+// Block: removes the friendship + requests, and neither can send the other messages/calls/requests
 app.post('/api/users/block', handle(async (req, res) => {
     const target = parseInt(req.body.user_id, 10);
     if (!target || target === req.userId) return res.status(400).json({ message: 'Invalid user.' });
@@ -1266,13 +1266,13 @@ app.post('/api/users/block', handle(async (req, res) => {
         WHERE (sender_id = $1 AND receiver_id = $2) OR (sender_id = $2 AND receiver_id = $1)
     `, [req.userId, target]);
     endCallBetween(req.userId, target);
-    // dujoner list e bodlabe (ke block korechhe seta oke bola hoy na)
+    // update both lists (without telling them who blocked whom)
     emitToUser(target, 'friends:changed', {});
     emitToUser(req.userId, 'friends:changed', {});
     res.status(200).json({ ok: true, message: 'User blocked.' });
 }));
 
-// Unblock: shudhu block ta uthe jay; abar friend hote notun request lagbe
+// Unblock: only removes the block; becoming friends again needs a new request
 app.post('/api/users/unblock', handle(async (req, res) => {
     const target = parseInt(req.body.user_id, 10);
     if (!target) return res.status(400).json({ message: 'Invalid user.' });
@@ -1281,7 +1281,7 @@ app.post('/api/users/unblock', handle(async (req, res) => {
     res.status(200).json({ ok: true, message: 'User unblocked.' });
 }));
 
-// Ami jader block korechi
+// People I have blocked
 app.get('/api/users/blocked', handle(async (req, res) => {
     const { rows } = await db.query(`
         SELECT u.id, u.name, u.email, u.avatar, b.created_at AS blocked_at
@@ -1292,7 +1292,7 @@ app.get('/api/users/blocked', handle(async (req, res) => {
     res.status(200).json({ users: rows });
 }));
 
-// Report: database e joma thake, pore admin dekhe
+// Report: stored in the database for the admin to review later
 const REPORT_REASONS = ['spam', 'harassment', 'fake', 'inappropriate', 'other'];
 app.post('/api/users/report', handle(async (req, res) => {
     const target = parseInt(req.body.user_id, 10);
@@ -1301,7 +1301,7 @@ app.post('/api/users/report', handle(async (req, res) => {
     if (!target || target === req.userId || !REPORT_REASONS.includes(reason)) {
         return res.status(400).json({ message: 'Please choose a reason.' });
     }
-    // eki manush ke 24 ghontay ekbar-i report kora jabe (spam thekate)
+    // the same person can be reported only once every 24 hours (to stop spam)
     const recent = await db.query(`
         SELECT 1 FROM user_reports
         WHERE reporter_id = $1 AND reported_id = $2 AND created_at > NOW() - INTERVAL '24 hours'
@@ -1315,13 +1315,13 @@ app.post('/api/users/report', handle(async (req, res) => {
     res.status(200).json({ ok: true, message: 'Thanks. Your report has been sent.' });
 }));
 
-// User Profile: onner profile + mutual friends. Email/last seen shudhu friend ra dekhe
+// User Profile: another user's profile + mutual friends. Email/last seen only for friends
 app.get('/api/users/:id/profile', handle(async (req, res) => {
     const id = parseInt(req.params.id, 10);
     if (!id) return res.status(400).json({ message: 'Invalid user.' });
     const me = req.userId;
 
-    // ke block korechhe: ami korle Unblock dekhabo; se korle "user not found" (tader kotha bolbo na)
+    // who blocked whom: if I did, show Unblock; if they did, "user not found" (we do not reveal it)
     const blocks = await db.query(`
         SELECT blocker_id FROM user_blocks
         WHERE (blocker_id = $1 AND blocked_id = $2) OR (blocker_id = $2 AND blocked_id = $1)
@@ -1348,7 +1348,7 @@ app.get('/api/users/:id/profile', handle(async (req, res) => {
         relation = r.status === 'accepted' ? 'friend' : (r.sender_id === me ? 'sent' : 'received');
     }
 
-    // mutual friends: amar friend ar tar friend - duijon tei ache emon manush
+    // mutual friends: people who are friends with both of us
     const mutual = await db.query(`
         WITH mine AS (
             SELECT CASE WHEN sender_id = $1 THEN receiver_id ELSE sender_id END AS fid
@@ -1398,13 +1398,13 @@ app.post('/api/messages/send', handle(async (req, res) => {
             : cleanAttachment(req.body.attachment, sender_id))
         : null;
     if (req.body.attachment && !att) return res.status(400).json({ message: 'Invalid file.' });
-    // lekha othoba file - je kono ekta thaktei hobe
+    // text or a file - at least one is required
     if ((!receiver_id && !group_id) || (!message && !att) || message.length > 5000) return res.status(400).json({ message: 'Invalid message.' });
 
     let groupRow = null;
     let mentions = null;
     if (group_id) {
-        // group: member hote hobe; "shudhu admin message dite parbe" setting thakle admin
+        // group: must be a member; admins only if "only admins can send messages" is on
         const g = await groupAccess(group_id, sender_id);
         groupRow = g;
         if (!g) return res.status(403).json({ message: 'You are not a member of this group.' });
@@ -1412,18 +1412,18 @@ app.post('/api/messages/send', handle(async (req, res) => {
             return res.status(403).json({ message: 'Only admins can send messages in this group.' });
         }
     } else if (!(await isFriend(sender_id, receiver_id))) {
-        // shudhu friend ke message pathano jabe
+        // messages can only be sent to friends
         return res.status(403).json({ message: 'You can only message your friends.' });
     }
 
-    // @Mention: shudhu ei group er member der (nijeke na)
+    // @Mention: only members of this group (not yourself)
     if (group_id && Array.isArray(req.body.mention_ids) && req.body.mention_ids.length) {
         const memberIds = await groupMemberIds(group_id);
         const ids = [...new Set(req.body.mention_ids.map(Number))].filter(id => id !== sender_id && memberIds.includes(id));
         if (ids.length) mentions = ids.slice(0, 50);
     }
 
-    // reply: je message e reply, seta eki conversation er hote hobe
+    // reply: the replied-to message must be in the same conversation
     if (reply_to_id) {
         const check = group_id
             ? await db.query('SELECT 1 FROM messages WHERE id = $1 AND group_id = $2', [reply_to_id, group_id])
@@ -1449,18 +1449,18 @@ app.post('/api/messages/send', handle(async (req, res) => {
         emitMany(await groupMemberIds(group_id), 'group:message', { group_id, id: rows[0].id, sender_id, mentions: mentions || [] });
     } else {
         const payload = { id: rows[0].id, sender_id, receiver_id };
-        emitToUser(receiver_id, 'message:new', payload);     // jar kache gelo
-        emitToUser(sender_id, 'message:new', payload);       // nijer onno tab
+        emitToUser(receiver_id, 'message:new', payload);     // the recipient
+        emitToUser(sender_id, 'message:new', payload);       // my other tabs
     }
     res.status(200).json({ ok: true, message: 'Message sent!' });
 
-    // ---- Push (response pathanor por, tai deri hoy na) ----
+    // ---- Push (after the response is sent, so it adds no delay) ----
     try {
         const me = (await db.query('SELECT name FROM users WHERE id = $1', [sender_id])).rows[0];
         const name = me ? me.name : 'Someone';
         const text = previewText(message, att && att.type, att && att.name);
         if (group_id) {
-            // mute na kora member ra; mention kora hole mute holeo pabe
+            // members who have not muted; mentioned members get it even if muted
             const { rows: mem } = await db.query('SELECT user_id, muted FROM group_members WHERE group_id = $1 AND user_id <> $2', [group_id, sender_id]);
             const mentioned = mentions || [];
             const normal = mem.filter(m => !m.muted && !mentioned.includes(m.user_id)).map(m => m.user_id);
@@ -1472,10 +1472,10 @@ app.post('/api/messages/send', handle(async (req, res) => {
     } catch (e) { console.error('push failed:', e.message); }
 }));
 
-// NOTE: eta '/api/messages/:user1/:user2' er AGE thakte hobe
+// NOTE: this must come BEFORE '/api/messages/:user1/:user2'
 app.get('/api/messages/unread/:userId', handle(async (req, res) => {
     if (!sameUser(req, res, req.params.userId)) return;
-    // COUNT(*) postgres e "bigint" (lekha hisebe ase), tai ::int diye number banai
+    // COUNT(*) is a "bigint" in postgres (comes back as text), so ::int makes it a number
     const { rows } = await db.query(`
         SELECT m.sender_id, c.cnt AS count, m.id AS last_id,
                CASE WHEN m.message <> '' THEN m.message
@@ -1500,10 +1500,10 @@ app.get('/api/messages/unread/:userId', handle(async (req, res) => {
 }));
 
 // ==========================================
-// Message Pagination: ekbare sob na, 50 ta kore
-//   ?limit=50        -> shesh 50 ta (chat khulle)
-//   ?before=ID       -> ID er ager 50 ta (upore scroll korle)
-//   ?from=ID         -> ID theke shesh porjonto (refresh: ja already load kora ache tar notun obostha)
+// Message Pagination: 50 at a time, not everything at once
+//   ?limit=50        -> the latest 50 (when a chat opens)
+//   ?before=ID       -> the 50 before ID (when scrolling up)
+//   ?from=ID         -> from ID to the end (refresh: the current state of what is already loaded)
 // ==========================================
 const PAGE_SIZE = 50;
 
@@ -1518,11 +1518,11 @@ async function fetchConversation(convoSql, convoParams, userId, q) {
     if (from) { extra = ' AND m.id >= ' + p(from); order = 'ASC'; lim = ' LIMIT 3000'; }
     else {
         if (before) extra = ' AND m.id < ' + p(before);
-        lim = ' LIMIT ' + p(limit + 1);                 // ekta beshi ani: thakle bujhbo aro ache
+        lim = ' LIMIT ' + p(limit + 1);                 // fetch one extra: if it exists, there are more
     }
     const hiddenFor = p(userId);
 
-    // "Delete for me" kora message bad + reply hole mul message er choto preview
+    // skip "Delete for me" messages + a short preview of the original when it is a reply
     let { rows } = await db.query(`
         SELECT m.*, su.name AS sender_name, su.avatar AS sender_avatar,
                r.message    AS reply_message,
@@ -1545,10 +1545,10 @@ async function fetchConversation(convoSql, convoParams, userId, q) {
     let has_more = false;
     if (!from) {
         has_more = rows.length > limit;
-        rows = rows.slice(0, limit).reverse();          // purono -> notun kromey
+        rows = rows.slice(0, limit).reverse();          // old -> new order
     }
 
-    // ei message gulor sob reaction ek query te ene protita message e jure dao
+    // load all reactions for these messages in one query and attach them to each message
     if (rows.length) {
         const { rows: reactions } = await db.query(
             'SELECT message_id, user_id, reaction FROM message_reactions WHERE message_id = ANY($1::int[])',
@@ -1560,7 +1560,7 @@ async function fetchConversation(convoSql, convoParams, userId, q) {
         await attachPolls(rows, userId);
     }
 
-    // pin kora message alada kore (purono message load na thakleo pinned bar e dekhabe)
+    // pinned messages separately (shown in the pinned bar even if the old messages are not loaded)
     const { rows: pinned } = await db.query(`
         SELECT m.id, m.message, m.attachment_type, m.attachment_name, m.pinned_at, m.sender_id
         FROM messages m
@@ -1571,7 +1571,7 @@ async function fetchConversation(convoSql, convoParams, userId, q) {
     return { messages: rows, has_more, pinned };
 }
 
-// Message Search: puro history te khoje (shudhu load kora gulo na), mil thaka message er id ferot dey
+// Message Search: searches the whole history (not just what is loaded), returns the ids of matching messages
 app.get('/api/messages/search', handle(async (req, res) => {
     const q = String(req.query.q || '').trim().slice(0, 100);
     if (!q) return res.status(200).json({ ids: [] });
@@ -1587,7 +1587,7 @@ app.get('/api/messages/search', handle(async (req, res) => {
         convoSql = '(m.sender_id = $1 AND m.receiver_id = $2) OR (m.sender_id = $2 AND m.receiver_id = $1)';
         params = [req.userId, other];
     }
-    // % ar _ LIKE e bishesh okkhor, tai escape
+    // % and _ are special in LIKE, so escape them
     params.push('%' + q.replace(/[\\%_]/g, '\\$&') + '%');
     const like = '$' + params.length;
     params.push(req.userId);
@@ -1608,7 +1608,7 @@ app.get('/api/messages/:user1/:user2', handle(async (req, res) => {
     const other = parseInt(user2, 10);
     if (!other) return res.status(400).json({ message: 'Invalid user.' });
     const data = await fetchConversation('(m.sender_id = $1 AND m.receiver_id = $2) OR (m.sender_id = $2 AND m.receiver_id = $1)', [req.userId, other], req.userId, req.query);
-    // duijoner keu "Read receipts" bondho korle ✓✓ dekhabe na (WhatsApp er moto)
+    // if either person turned off "Read receipts", ✓✓ is not shown (like WhatsApp)
     const rr = (await db.query('SELECT id, read_receipts FROM users WHERE id = ANY($1::int[])', [[req.userId, other]])).rows;
     if (rr.some(r => !r.read_receipts)) data.messages.forEach(m => { if (m.sender_id === req.userId) m.is_read = false; });
     await hideAvatars(data.messages, req.userId);
@@ -1628,7 +1628,7 @@ app.post('/api/users/avatar', handle(async (req, res) => {
 }));
 
 /*for unseen / seen messages*/
-// chat khulle / message dekhle "seen" kore dao
+// mark as "seen" when the chat is opened / the message is seen
 app.post('/api/messages/mark-read', handle(async (req, res) => {
     const friend_id = parseInt(req.body.friend_id, 10);
     if (!friend_id) return res.status(400).json({ message: 'friend_id is required' });
@@ -1636,9 +1636,9 @@ app.post('/api/messages/mark-read', handle(async (req, res) => {
         'UPDATE messages SET is_read = TRUE WHERE receiver_id = $1 AND sender_id = $2 AND is_read = FALSE',
         [req.userId, friend_id]
     );
-    // "Read receipts" bondho thakle opor pash ✓✓ pabe na
+    // with "Read receipts" off the other side does not get ✓✓
     const me = (await db.query('SELECT read_receipts FROM users WHERE id = $1', [req.userId])).rows[0];
-    if (!me || me.read_receipts) emitToUser(friend_id, 'messages:read', { reader_id: req.userId });   // sender er ✓✓
+    if (!me || me.read_receipts) emitToUser(friend_id, 'messages:read', { reader_id: req.userId });   // the sender's ✓✓
     res.status(200).json({ message: 'Marked as read' });
 }));
 
@@ -1646,7 +1646,7 @@ app.post('/api/messages/mark-read', handle(async (req, res) => {
 // 5b. UNSEND / DELETE FOR ME / EDIT / FORWARD
 // ==========================================
 
-// Unsend: shudhu nijer pathano message, sobar jonno
+// Unsend: only your own message, for everyone
 app.post('/api/messages/unsend', handle(async (req, res) => {
     const message_id = parseInt(req.body.message_id, 10);
     if (!message_id) return res.status(400).json({ message: 'message_id is required' });
@@ -1654,7 +1654,7 @@ app.post('/api/messages/unsend', handle(async (req, res) => {
     const m = await messageAccess(message_id, req.userId);
     if (!m || m.sender_id !== req.userId || m.is_system) return res.status(404).json({ message: 'Message not found.' });
 
-    // lekha + file muche felo, row ta rakho (soft delete)
+    // clear the text + file but keep the row (soft delete)
     await db.query(`
         UPDATE messages SET message = '', deleted_at = NOW(), pinned_at = NULL, pinned_by = NULL,
             attachment_url = NULL, attachment_type = NULL, attachment_name = NULL, attachment_size = NULL,
@@ -1663,7 +1663,7 @@ app.post('/api/messages/unsend', handle(async (req, res) => {
     `, [message_id]);
     await db.query('DELETE FROM message_reactions WHERE message_id = $1', [message_id]);
 
-    // file ta forward kore onno kotha-o thakte pare - shudhu keu ar na use korle Cloudinary theke muchbo
+    // the file may have been forwarded elsewhere - delete it from Cloudinary only when nothing uses it
     if (m.attachment_public_id) {
         const still = await db.query('SELECT 1 FROM messages WHERE attachment_public_id = $1 LIMIT 1', [m.attachment_public_id]);
         if (!still.rows.length) cloudDestroy(m.attachment_public_id, m.attachment_type);
@@ -1673,23 +1673,23 @@ app.post('/api/messages/unsend', handle(async (req, res) => {
     res.status(200).json({ ok: true, message: 'Message unsent.' });
 }));
 
-// Delete for me: shudhu nijer screen theke lukano
+// Delete for me: hide it only on your own screen
 app.post('/api/messages/delete-for-me', handle(async (req, res) => {
     const message_id = parseInt(req.body.message_id, 10);
     if (!message_id) return res.status(400).json({ message: 'message_id is required' });
 
-    // shudhu je message dekhte pari setai lukano jabe. Age theke thakle kichu korbe na
+    // only messages you can see can be hidden. Does nothing if already hidden
     const m = await messageAccess(message_id, req.userId, true);
     if (!m) return res.status(404).json({ message: 'Message not found.' });
     await db.query(
         'INSERT INTO message_hidden (user_id, message_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
         [req.userId, message_id]
     );
-    emitToUser(req.userId, 'message:changed', { id: message_id, group_id: m.group_id });   // nijer onno tab
+    emitToUser(req.userId, 'message:changed', { id: message_id, group_id: m.group_id });   // my other tabs
     res.status(200).json({ ok: true, message: 'Deleted for you.' });
 }));
 
-// Edit: shudhu nijer pathano, unsend na kora message
+// Edit: only your own message that has not been unsent
 app.post('/api/messages/edit', handle(async (req, res) => {
     const message_id = parseInt(req.body.message_id, 10);
     const message = typeof req.body.message === 'string' ? req.body.message.trim() : '';
@@ -1703,22 +1703,22 @@ app.post('/api/messages/edit', handle(async (req, res) => {
     res.status(200).json({ ok: true, message: 'Message edited.' });
 }));
 
-// Forward: ek message ek sathe koyekjon friend ke
+// Forward: one message to several friends at once
 app.post('/api/messages/forward', handle(async (req, res) => {
     const message_id = parseInt(req.body.message_id, 10);
     const ids = Array.isArray(req.body.friend_ids) ? req.body.friend_ids.map(Number).filter(Boolean) : [];
     if (!message_id || !ids.length || ids.length > 20) return res.status(400).json({ message: 'Choose 1 to 20 friends.' });
 
-    // je message forward korbo seta ami dekhte pari (DM ba amar group), ar unsend kora na
+    // the message to forward must be one I can see (a DM or my group) and not unsent
     const m = await messageAccess(message_id, req.userId);
     if (!m || m.is_system) return res.status(404).json({ message: 'Message not found.' });
 
-    // shudhu ashol friend der kache jabe
+    // goes only to real friends
     const friendIds = await friendIdsOf(req.userId);
     const targets = [...new Set(ids)].filter(id => friendIds.includes(id));
     if (!targets.length) return res.status(403).json({ message: 'You can only forward to your friends.' });
 
-    // unnest = list er protita id er jonno ekta kore row (ek query te sob). File thakle seta-o copy
+    // unnest = one row for each id in the list (all in one query). Files are copied too
     await db.query(`
         INSERT INTO messages (sender_id, receiver_id, message, is_forwarded,
             attachment_url, attachment_type, attachment_name, attachment_size,
@@ -1748,17 +1748,17 @@ app.post('/api/upload/sign', handle(async (req, res) => {
         return res.status(413).json({ message: `File is too large. Max ${UPLOAD_LIMIT_MB[kind]} MB.` });
     }
 
-    // protita user er alada "folder" (public_id er shurute), nam e random ongsho,
-    // tai keu onner file er nam anuman korte parbe na
+    // each user gets their own "folder" (start of public_id) plus a random part in the name,
+    // so nobody can guess someone else's file name
     const extMatch = name.match(/\.([a-z0-9]{1,8})$/i);
     const ext = extMatch ? extMatch[1].toLowerCase() : '';
     const base = name.replace(/\.[^.]*$/, '').replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 40) || 'file';
-    // PDF/Word (raw) e extension nam er moddhei rakhte hoy, nahole download e file er dhoron hariye jay
+    // PDF/Word (raw) must keep the extension in the name, otherwise downloads lose the file type
     const public_id = `talkfav/${req.userId}/` + crypto.randomBytes(6).toString('hex') + '_' + base +
         (kind === 'file' && ext ? '.' + ext : '');
     const timestamp = Math.floor(Date.now() / 1000);
 
-    // browser ei "fields" gulo hubohu file er sathe Cloudinary te pathabe
+    // the browser sends these "fields" to Cloudinary exactly as they are, along with the file
     res.status(200).json({
         ok: true,
         uploadUrl: `https://api.cloudinary.com/v1_1/${CLOUD.name}/${CLOUD_RESOURCE[kind]}/upload`,
@@ -1778,7 +1778,7 @@ app.post('/api/users/cover', handle(async (req, res) => {
     const old = await db.query('SELECT cover_public_id FROM users WHERE id = $1', [req.userId]);
     const oldId = old.rows.length ? old.rows[0].cover_public_id : null;
 
-    // khali pathale cover muche jay
+    // sending nothing removes the cover
     if (!req.body.url) {
         await db.query('UPDATE users SET cover = NULL, cover_public_id = NULL WHERE id = $1', [req.userId]);
         if (oldId) cloudDestroy(oldId, 'image');
@@ -1787,7 +1787,7 @@ app.post('/api/users/cover', handle(async (req, res) => {
     const att = cleanAttachment({ type: 'image', url: req.body.url, public_id: req.body.public_id }, req.userId);
     if (!att) return res.status(400).json({ message: 'Invalid image.' });
     await db.query('UPDATE users SET cover = $1, cover_public_id = $2 WHERE id = $3', [att.url, att.publicId, req.userId]);
-    if (oldId && oldId !== att.publicId) cloudDestroy(oldId, 'image');      // purono cover Cloudinary theke muche felo
+    if (oldId && oldId !== att.publicId) cloudDestroy(oldId, 'image');      // delete the old cover from Cloudinary
     res.status(200).json({ ok: true, cover: att.url });
 }));
 
@@ -1812,19 +1812,19 @@ app.get('/api/calls', handle(async (req, res) => {
     res.status(200).json({ calls: rows, missed: missed.rows[0].n });
 }));
 
-// Calls tab khulle missed call gulo "dekha hoyeche"
+// opening the Calls tab marks missed calls as "seen"
 app.post('/api/calls/seen', handle(async (req, res) => {
     await db.query('UPDATE calls SET seen = TRUE WHERE callee_id = $1 AND seen = FALSE', [req.userId]);
     res.status(200).json({ ok: true });
 }));
 
 // ==========================================
-// 5g. TURN SERVER: mobile data / kothin network e call jure dite
-// Tinti upay (je kono ekta .env e dilei hobe):
-//   1) Metered username/password (sobcheye sohoj): METERED_USERNAME + METERED_PASSWORD
+// 5g. TURN SERVER: to connect calls on mobile data / strict networks
+// Three options (setting any one of them in .env is enough):
+//   1) Metered username/password (easiest): METERED_USERNAME + METERED_PASSWORD
 //   2) Metered API key:                            METERED_DOMAIN + METERED_API_KEY
-//   3) Cloudflare (card lage):                     CF_TURN_KEY_ID + CF_TURN_API_TOKEN
-// Gopon key server ei thake; browser pay shudhu TURN credential
+//   3) Cloudflare (needs a card):                     CF_TURN_KEY_ID + CF_TURN_API_TOKEN
+// The secret key stays on the server; the browser only gets TURN credentials
 // ==========================================
 const METERED = {
     domain: process.env.METERED_DOMAIN, key: process.env.METERED_API_KEY,
@@ -1832,15 +1832,15 @@ const METERED = {
 };
 const TURN = { keyId: process.env.CF_TURN_KEY_ID, token: process.env.CF_TURN_API_TOKEN };
 const turnReady = !!((METERED.username && METERED.password) || (METERED.domain && METERED.key) || (TURN.keyId && TURN.token));
-if (!turnReady) console.warn('WARNING: TURN er .env value nai (METERED_... ba CF_TURN_...), mobile data te call na-o jurte pare.');
+if (!turnReady) console.warn('WARNING: TURN values are missing in .env (METERED_... or CF_TURN_...), calls may not connect on mobile data.');
 const STUN_ONLY = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
 let meteredCache = { servers: null, at: 0 };
 
-// port 53 browser e block thake, tai bad (nahole connect hote deri hoy)
+// port 53 is blocked in browsers, so skip it (otherwise connecting is slow)
 const cleanIce = (list) => list.filter(Boolean).map(sv => ({ ...sv, urls: [].concat(sv.urls).filter(u => !/:53(\?|$)/.test(u)) }));
 
 async function fetchIceServers() {
-    // Metered dashboard er username/password sorasori (kono API call lage na)
+    // the Metered dashboard username/password directly (no API call needed)
     if (METERED.username && METERED.password) {
         const auth = { username: METERED.username, credential: METERED.password };
         return [
@@ -1852,7 +1852,7 @@ async function fetchIceServers() {
         ];
     }
     if (METERED.domain && METERED.key) {
-        // Metered er credential onekkhon thake, tai 1 ghonta cache
+        // Metered credentials last a long time, so cache them for 1 hour
         if (meteredCache.servers && Date.now() - meteredCache.at < 60 * 60 * 1000) return meteredCache.servers;
         const host = METERED.domain.replace(/^https?:\/\//, '').replace(/\/+$/, '');
         const r = await fetch(`https://${host}/api/v1/turn/credentials?apiKey=${encodeURIComponent(METERED.key)}`);
@@ -1865,7 +1865,7 @@ async function fetchIceServers() {
     const r = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${TURN.keyId}/credentials/generate-ice-servers`, {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + TURN.token, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ttl: 21600 })                        // 6 ghonta
+        body: JSON.stringify({ ttl: 21600 })                        // 6 hours
     });
     if (!r.ok) throw new Error('Cloudflare TURN ' + r.status);
     const data = await r.json();
@@ -1878,19 +1878,19 @@ app.get('/api/ice-servers', handle(async (req, res) => {
         res.status(200).json({ iceServers: await fetchIceServers(), turn: true });
     } catch (err) {
         console.error('TURN credential failed:', err.message);
-        res.status(200).json({ iceServers: STUN_ONLY, turn: false });      // TURN na pele-o call cheshta korbe
+        res.status(200).json({ iceServers: STUN_ONLY, turn: false });      // try the call even without TURN
     }
 }));
 
 // ==========================================
-// 5h. LINK PREVIEW: link er chhobi, shironam, bibaron
-// Browser onner site sorasori porte pare na (CORS), tai server ene dey.
-// Nirapotta: shudhu http/https, private / local IP te jabo na (SSRF), 6 sec timeout, 600 KB porjonto
+// 5h. LINK PREVIEW: a link's image, title and description
+// Browsers cannot read other sites directly (CORS), so the server fetches them.
+// Safety: only http/https, never private / local IPs (SSRF), 6 sec timeout, up to 600 KB
 // ==========================================
 const PREVIEW_TTL_DAYS = 7;
-const previewRate = new Map();                     // userId -> { count, start } (minit e 30 bar)
+const previewRate = new Map();                     // userId -> { count, start } (30 per minute)
 
-// link ta ki nirapod public site? (localhost / ghorer router / server er bhitor na)
+// Is the link a safe public site? (not localhost / a home router / inside the server)
 async function safePublicUrl(raw) {
     let u;
     try { u = new URL(raw); } catch (e) { return null; }
@@ -1915,7 +1915,7 @@ function decodeEntities(str) {
         .replace(/\s+/g, ' ').trim();
 }
 
-// <meta property="og:title" content="..."> theke tottho
+// data from <meta property="og:title" content="...">
 function parseMeta(html, pageUrl) {
     const head = html.slice(0, 300000);
     const meta = {};
@@ -1934,7 +1934,7 @@ function parseMeta(html, pageUrl) {
     if (image) {
         try {
             const abs = new URL(image, pageUrl);
-            if (abs.protocol === 'http:') abs.protocol = 'https:';          // https page e http chhobi dekhay na
+            if (abs.protocol === 'http:') abs.protocol = 'https:';          // https pages do not show http images
             image = abs.protocol === 'https:' ? abs.href : '';
         } catch (e) { image = ''; }
     }
@@ -1951,8 +1951,8 @@ function parseMeta(html, pageUrl) {
     };
 }
 
-// page ana: redirect nijei mani (protita dhape abar nirapotta check), boro page er shudhu shurur ongsho
-// YouTube bot der page dey na, tai tader oEmbed API theke shironam + thumbnail
+// fetch the page: follow redirects ourselves (safety check at every step), only the start of big pages
+// YouTube does not serve its page to bots, so get the title + thumbnail from its oEmbed API
 function youtubeId(rawUrl) {
     try {
         const u = new URL(rawUrl);
@@ -1966,7 +1966,7 @@ function youtubeId(rawUrl) {
 
 async function youtubePreview(rawUrl) {
     const id = youtubeId(rawUrl);
-    // oEmbed na pele-o (kichu server er IP YouTube atkay) video id theke thumbnail dekhai
+    // even without oEmbed (YouTube blocks some server IPs) show the thumbnail from the video id
     const fallback = id && /^[\w-]{6,20}$/.test(id) ? {
         url: rawUrl, title: 'YouTube video', description: '',
         image: 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg', site: 'YouTube'
@@ -2016,7 +2016,7 @@ async function fetchPreview(rawUrl) {
         }
         if (!res.ok || !/text\/html|application\/xhtml/i.test(res.headers.get('content-type') || '')) { clearTimeout(timer); return null; }
 
-        // 600 KB porjonto porhi (puro boro page na)
+        // read up to 600 KB (not the whole big page)
         const reader = res.body.getReader();
         const chunks = [];
         let size = 0;
@@ -2027,7 +2027,7 @@ async function fetchPreview(rawUrl) {
                 chunks.push(value);
                 size += value.length;
             }
-        } catch (e) { /* timeout hole ja peyechi tai diye */ }
+        } catch (e) { /* on timeout, use what we already have */ }
         clearTimeout(timer);
         try { reader.cancel(); } catch (e) {}
         const html = new TextDecoder('utf-8').decode(Buffer.concat(chunks.map(c => Buffer.from(c))));
@@ -2040,16 +2040,16 @@ app.get('/api/link-preview', handle(async (req, res) => {
     const raw = String(req.query.url || '').trim().slice(0, 2000);
     if (!/^https?:\/\//i.test(raw)) return res.status(400).json({ message: 'Invalid link.' });
 
-    // cache e thakle sorasori (na paoa gulo-o 1 din mone rakhi)
+    // serve from cache if present (failed lookups are remembered too, for a while)
     const cached = await db.query('SELECT data, fetched_at FROM link_previews WHERE url = $1', [raw]);
     if (cached.rows.length) {
         const row = cached.rows[0];
         const ageDays = (Date.now() - new Date(row.fetched_at).getTime()) / 86400000;
-        // pawa gele 7 din, na pele 1 ghonta por abar cheshta
+        // found: 7 days; not found: try again after 1 hour
         if (ageDays < (row.data ? PREVIEW_TTL_DAYS : 1 / 24)) return res.status(200).json({ preview: row.data });
     }
 
-    // ekjon minit e 30 tar beshi notun link ante parbe na
+    // one person cannot fetch more than 30 new links per minute
     const now = Date.now();
     const r = previewRate.get(req.userId) || { count: 0, start: now };
     if (now - r.start > 60000) { r.count = 0; r.start = now; }
@@ -2066,10 +2066,10 @@ app.get('/api/link-preview', handle(async (req, res) => {
 }));
 
 // ==========================================
-// 8. CONFIG (login er age-o lage): Google client id, push key
+// 8. CONFIG (needed even before login): Google client id, push key
 // ==========================================
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '';
-if (!GOOGLE_CLIENT_ID) console.warn('WARNING: GOOGLE_CLIENT_ID nai, Google Login bondho.');
+if (!GOOGLE_CLIENT_ID) console.warn('WARNING: GOOGLE_CLIENT_ID is missing, Google Login is off.');
 
 app.get('/api/config', (req, res) => {
     res.status(200).json({ googleClientId: GOOGLE_CLIENT_ID || null, vapidPublicKey: pushReady ? VAPID.pub : null, gifEnabled: gifReady, gifProvider: GIF_KEYS.tenor ? 'Tenor' : (GIF_KEYS.giphy ? 'GIPHY' : null) });
@@ -2077,7 +2077,7 @@ app.get('/api/config', (req, res) => {
 
 // ==========================================
 // 9. GOOGLE LOGIN
-// Browser Google theke ekta "ID token" pay; amra Google ke diyei seta jachai kori
+// The browser gets an "ID token" from Google; we verify it with Google itself
 // ==========================================
 app.post('/api/auth/google', limitLoginIp, handle(async (req, res) => {
     if (!GOOGLE_CLIENT_ID) return res.status(503).json({ message: 'Google login is not set up yet.' });
@@ -2088,13 +2088,13 @@ app.post('/api/auth/google', limitLoginIp, handle(async (req, res) => {
 
     let info;
     if (accessToken) {
-        // amader nijer design er button: Google "access token" dey.
-        // Age dekhi token ta AMADER app er jonno deya kina (onner app er token chalano jabe na)
+        // our own custom button: Google gives an "access token".
+        // First check the token was issued for OUR app (tokens from other apps are rejected)
         const t = await fetch('https://oauth2.googleapis.com/tokeninfo?access_token=' + encodeURIComponent(accessToken), { signal: AbortSignal.timeout(8000) });
         if (!t.ok) return fail();
         const ti = await t.json();
         if ((ti.aud !== GOOGLE_CLIENT_ID && ti.azp !== GOOGLE_CLIENT_ID) || !(Number(ti.expires_in) > 0)) return fail();
-        // tarpor nam, email, chhobi
+        // then name, email, photo
         const u = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
             headers: { Authorization: 'Bearer ' + accessToken }, signal: AbortSignal.timeout(8000)
         });
@@ -2104,11 +2104,11 @@ app.post('/api/auth/google', limitLoginIp, handle(async (req, res) => {
         info = { sub: ui.sub, email: ui.email, email_verified: ui.email_verified, name: ui.name, picture: ui.picture };
         if (String(info.email_verified) !== 'true' || !info.email) return fail();
     } else {
-        // Google er official button: "ID token"
+        // Google's official button: "ID token"
         const r = await fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(credential), { signal: AbortSignal.timeout(8000) });
         if (!r.ok) return fail();
         info = await r.json();
-        // token ta amader app er jonno, Google er deya, meyad ache, email jachai kora
+        // the token is for our app, issued by Google, not expired, with a verified email
         const okIssuer = info.iss === 'accounts.google.com' || info.iss === 'https://accounts.google.com';
         if (info.aud !== GOOGLE_CLIENT_ID || !okIssuer || Number(info.exp) * 1000 < Date.now() || String(info.email_verified) !== 'true' || !info.email) {
             return fail();
@@ -2117,22 +2117,22 @@ app.post('/api/auth/google', limitLoginIp, handle(async (req, res) => {
     const email = String(info.email).toLowerCase();
     const name = String(info.name || email.split('@')[0]).slice(0, 255);
 
-    // age Google diye, ba eki email e account thakle sei account; nahole notun
+    // an account that used Google before, or one with the same email; otherwise a new one
     let { rows } = await db.query('SELECT * FROM users WHERE google_id = $1 OR LOWER(email) = $2 ORDER BY (google_id = $1) DESC LIMIT 1', [info.sub, email]);
     let user = rows[0];
     if (user && user.banned) return res.status(403).json({ message: 'This account has been suspended.' });
     if (user) {
         if (!user.google_id) await db.query('UPDATE users SET google_id = $1 WHERE id = $2', [info.sub, user.id]);
         if (!user.email_verified) {
-            // email ta jachai chhara khola hoyechhilo: onno keu agei ei email diye account khule rakhte pare.
-            // Google proman dilo email ta ei manusher, tai purono password + sob login batil
+            // the email was never verified: someone else may have opened an account with it first.
+            // Google proved the email belongs to this person, so the old password + all logins are cancelled
             const randomPass = await bcrypt.hash(crypto.randomBytes(24).toString('hex'), 10);
             await db.query('UPDATE users SET email_verified = TRUE, password = $1, password_set = FALSE, totp_enabled = FALSE WHERE id = $2', [randomPass, user.id]);
             await revokeSessions(user.id);
             user = (await db.query('SELECT * FROM users WHERE id = $1', [user.id])).rows[0];
         }
     } else {
-        const randomPass = await bcrypt.hash(crypto.randomBytes(24).toString('hex'), 10);   // password diye login kora jabe na
+        const randomPass = await bcrypt.hash(crypto.randomBytes(24).toString('hex'), 10);   // cannot be used to log in with a password
         const ins = await db.query(
             'INSERT INTO users (name, email, phone, password, google_id, avatar, password_set, email_verified) VALUES ($1, $2, $3, $4, $5, $6, FALSE, TRUE) RETURNING *',
             [name, email, '', randomPass, info.sub, /^https:\/\//.test(info.picture || '') ? info.picture : null]
@@ -2167,7 +2167,7 @@ app.post('/api/push/unsubscribe', handle(async (req, res) => {
 }));
 
 // ==========================================
-// 11. POLL (group e vote)
+// 11. POLL (voting in groups)
 // ==========================================
 async function attachPolls(messages, userId) {
     const ids = messages.map(m => m.id);
@@ -2225,7 +2225,7 @@ app.post('/api/polls', handle(async (req, res) => {
     res.status(200).json({ ok: true });
 }));
 
-// vote: amar ager vote bodle notun ta (ekta na onek, poll er setting onujayi). Khali dile vote tule nay
+// vote: replace my previous vote with the new one (one or many, per the poll setting). Empty removes the vote
 app.post('/api/polls/:id/vote', handle(async (req, res) => {
     const p = await pollWithAccess(parseInt(req.params.id, 10), req.userId);
     if (!p) return res.status(404).json({ message: 'Poll not found.' });
@@ -2265,7 +2265,7 @@ app.post('/api/messages/save', handle(async (req, res) => {
 }));
 
 app.get('/api/messages/saved', handle(async (req, res) => {
-    // shudhu ekhono dekhte pari emon (group theke ber hoye gele sei group er gulo na)
+    // only ones I can still see (not from groups I have left)
     const { rows } = await db.query(`
         SELECT m.id, m.message, m.attachment_url, m.attachment_type, m.attachment_name, m.created_at,
                m.sender_id, su.name AS sender_name, su.avatar AS sender_avatar,
@@ -2295,11 +2295,11 @@ app.post('/api/chat-settings', handle(async (req, res) => {
     const type = ['g', 'u', 'a'].includes(req.body.type) ? req.body.type : null;
     const id = type === 'a' ? 0 : parseInt(req.body.id, 10);
     if (!type || (type !== 'a' && !id)) return res.status(400).json({ message: 'Invalid chat.' });
-    // nijer chat i hote hobe ('a' = sob chat er default wallpaper)
+    // must be your own chat ('a' = default wallpaper for all chats)
     if (type !== 'a' && (type === 'g' ? !(await groupAccess(id, req.userId)) : !(await isFriend(req.userId, id)))) {
         return res.status(404).json({ message: 'Chat not found.' });
     }
-    // wallpaper: ready kora nam (preset) othoba nijer upload kora chhobi (Cloudinary)
+    // wallpaper: a ready-made name (preset) or your own uploaded image (Cloudinary)
     let wallpaperChange;
     if (req.body.wallpaper !== undefined) {
         const w = req.body.wallpaper;
@@ -2315,14 +2315,14 @@ app.post('/api/chat-settings', handle(async (req, res) => {
     let pinned_at = req.body.pinned === undefined ? cur.pinned_at : (req.body.pinned ? new Date() : null);
     let archived = req.body.archived === undefined ? cur.archived : !!req.body.archived;
     const muted = req.body.muted === undefined ? cur.muted : !!req.body.muted;
-    if (req.body.archived === true) pinned_at = null;     // archive korle pin uthe jay
-    if (pinned_at) archived = false;                       // pin korle archive theke ber hoy
+    if (req.body.archived === true) pinned_at = null;     // archiving removes the pin
+    if (pinned_at) archived = false;                       // pinning takes it out of the archive
     await db.query(`
         INSERT INTO chat_settings (user_id, chat_type, chat_id, pinned_at, archived, muted, wallpaper, favorite) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
         ON CONFLICT (user_id, chat_type, chat_id) DO UPDATE SET pinned_at = EXCLUDED.pinned_at, archived = EXCLUDED.archived,
             muted = EXCLUDED.muted, wallpaper = EXCLUDED.wallpaper, favorite = EXCLUDED.favorite
     `, [req.userId, type, id, pinned_at, archived, muted, wallpaper, favorite]);
-    // group er mute group_members e-o (group notification er jonno)
+    // group mute is also saved in group_members (for group notifications)
     if (type === 'g' && req.body.muted !== undefined) {
         await db.query('UPDATE group_members SET muted = $1 WHERE group_id = $2 AND user_id = $3', [muted, id, req.userId]);
     }
@@ -2334,7 +2334,7 @@ app.post('/api/chat-settings', handle(async (req, res) => {
 // ==========================================
 // 14. PRIVACY SETTINGS
 // ==========================================
-// message e onner chhobi: "shudhu friend ra dekhbe" holeo friend na hole lukao
+// other people's photos in messages: hide them if set to "friends only" and you are not a friend
 async function hideAvatars(messages, userId) {
     const others = [...new Set(messages.map(m => m.sender_id).filter(id => id !== userId))];
     if (!others.length) return;
@@ -2363,7 +2363,7 @@ app.post('/api/users/privacy', handle(async (req, res) => {
         'UPDATE users SET hide_online = $1, hide_last_seen = $2, avatar_visibility = $3, read_receipts = $4 WHERE id = $5',
         [next.hide_online, next.hide_last_seen, next.avatar_visibility, next.read_receipts, req.userId]
     );
-    // online lukano bodlale friend der shathe shathe janai
+    // when hide-online changes, tell friends right away
     if (next.hide_online !== cur.hide_online) {
         const friendIds = await friendIdsOf(req.userId);
         const online = !next.hide_online && onlineUsers.has(req.userId);
@@ -2391,7 +2391,7 @@ app.get('/api/groups/:id/messages/:mid/seen', handle(async (req, res) => {
 }));
 
 // ==========================================
-// 16. STATUS / STORY (24 ghonta, shudhu friend ra dekhe)
+// 16. STATUS / STORY (24 hours, only friends can see)
 // ==========================================
 const STATUS_BGS = ['#7c5cff', '#2f7bff', '#ec1fc8', '#16a34a', '#f59e0b', '#ef4444', '#0f172a', '#0ea5e9'];
 
@@ -2407,7 +2407,7 @@ app.get('/api/statuses', handle(async (req, res) => {
         WHERE s.expires_at > NOW() AND (s.user_id = $1 OR s.user_id = ANY($2::int[]))
         ORDER BY s.created_at ASC
     `, [req.userId, friendIds]);
-    // manush onujayi sajano: ami agey, tarpor na dekha gulo, tarpor notun gulo
+    // sorted by person: me first, then unseen ones, then the newest
     const byUser = new Map();
     rows.forEach(r => {
         if (!byUser.has(r.user_id)) byUser.set(r.user_id, { user: { id: r.user_id, name: r.name, avatar: r.avatar }, statuses: [] });
@@ -2433,7 +2433,7 @@ app.post('/api/statuses', handle(async (req, res) => {
         media = cleanAttachment({ type, url: req.body.url, public_id: req.body.public_id }, req.userId);
         if (!media) return res.status(400).json({ message: 'Invalid photo or video.' });
     }
-    // ekdine 30 tar beshi na
+    // no more than 30 per day
     const count = (await db.query('SELECT COUNT(*)::int AS n FROM statuses WHERE user_id = $1 AND expires_at > NOW()', [req.userId])).rows[0].n;
     if (count >= 30) return res.status(429).json({ message: 'You can have at most 30 active statuses.' });
     await db.query(
@@ -2475,7 +2475,7 @@ app.post('/api/statuses/:id/delete', handle(async (req, res) => {
     res.status(200).json({ ok: true });
 }));
 
-// meyad shesh status proti ghontay muche felo (Cloudinary theke-o)
+// delete expired statuses every hour (from Cloudinary too)
 async function cleanupStatuses() {
     try {
         const { rows } = await db.query('DELETE FROM statuses WHERE expires_at <= NOW() RETURNING media_public_id, type');
@@ -2487,7 +2487,7 @@ setInterval(cleanupStatuses, 60 * 60 * 1000);
 // ==========================================
 // 17. DISAPPEARING MESSAGES
 // ==========================================
-const TIMER_OPTIONS = [0, 3600, 86400, 604800, 7776000];          // off, 1 ghonta, 24 ghonta, 7 din, 90 din
+const TIMER_OPTIONS = [0, 3600, 86400, 604800, 7776000];          // off, 1 hour, 24 hours, 7 days, 90 days
 
 async function chatTimer(type, id, userId) {
     if (type === 'g') {
@@ -2499,7 +2499,7 @@ async function chatTimer(type, id, userId) {
     return r.rows[0] ? r.rows[0].disappear_seconds : 0;
 }
 
-// notun message kokhon muchbe (timer bondho hole null)
+// when a new message will be deleted (null if the timer is off)
 async function expiryFor(type, id, userId) {
     const sec = await chatTimer(type, id, userId);
     return sec ? new Date(Date.now() + sec * 1000) : null;
@@ -2537,7 +2537,7 @@ app.post('/api/chat-timer', handle(async (req, res) => {
             INSERT INTO dm_settings (user_a, user_b, disappear_seconds) VALUES ($1, $2, $3)
             ON CONFLICT (user_a, user_b) DO UPDATE SET disappear_seconds = EXCLUDED.disappear_seconds
         `, [a, b, seconds]);
-        // chat e chhoto lekha: "X turned on disappearing messages"
+        // small text in the chat: "X turned on disappearing messages"
         await db.query(
             'INSERT INTO messages (sender_id, receiver_id, message, is_system, is_read) VALUES ($1, $2, $3, TRUE, TRUE)',
             [req.userId, id, seconds ? 'turned on disappearing messages (' + timerLabel(seconds) + ')' : 'turned off disappearing messages']
@@ -2550,7 +2550,7 @@ app.post('/api/chat-timer', handle(async (req, res) => {
     res.status(200).json({ ok: true, seconds });
 }));
 
-// meyad shesh message 5 minit por por muche felo (file keu ar na use korle Cloudinary theke-o)
+// delete expired messages every 5 minutes (and their files from Cloudinary if nothing else uses them)
 async function cleanupExpiredMessages() {
     try {
         const { rows } = await db.query('DELETE FROM messages WHERE expires_at IS NOT NULL AND expires_at <= NOW() RETURNING attachment_public_id, attachment_type');
@@ -2564,15 +2564,15 @@ async function cleanupExpiredMessages() {
 setInterval(cleanupExpiredMessages, 5 * 60 * 1000);
 
 // ==========================================
-// 18. GIF (Tenor ba GIPHY) - key server ei thake
+// 18. GIF (Tenor or GIPHY) - the key stays on the server
 // ==========================================
 const GIF_KEYS = { tenor: process.env.TENOR_API_KEY, giphy: process.env.GIPHY_API_KEY };
 const gifReady = !!(GIF_KEYS.tenor || GIF_KEYS.giphy);
-if (!gifReady) console.warn('WARNING: TENOR_API_KEY / GIPHY_API_KEY nai, GIF bondho.');
+if (!gifReady) console.warn('WARNING: TENOR_API_KEY / GIPHY_API_KEY is missing, GIFs are off.');
 const gifCache = new Map();             // "q|pos" -> { at, data }
 const gifRate = new Map();
 
-// shudhu Tenor / GIPHY er chhobi (onno kono link na)
+// only Tenor / GIPHY images (no other links)
 function cleanGif(a) {
     if (!a || typeof a.url !== 'string') return null;
     let u;
@@ -2637,7 +2637,7 @@ app.get('/api/gifs', handle(async (req, res) => {
 }));
 
 // ==========================================
-// 19. CHAT WALLPAPER (preset nam gulo; nijer chhobi o deya jay)
+// 19. CHAT WALLPAPER (preset names; your own image works too)
 // ==========================================
 const WALLPAPER_PRESETS = ['sky', 'sunset', 'mint', 'lavender', 'peach', 'night', 'ocean', 'forest', 'dots', 'doodle', 'hearts', 'grid'];
 
@@ -2651,7 +2651,7 @@ app.post('/api/users/profile', handle(async (req, res) => {
     if (!name || name.length > 100) return res.status(400).json({ message: 'Name is required (max 100 characters).' });
     if (phone && !/^[+\d][\d\s()-]{3,29}$/.test(phone)) return res.status(400).json({ message: 'Please enter a valid phone number.' });
     if (country.length > 100) return res.status(400).json({ message: 'Country name is too long.' });
-    // @username: 3-20 okkhor, shudhu a-z 0-9 _ .
+    // @username: 3-20 characters, only a-z 0-9 _ .
     const cur = (await db.query('SELECT username, bio, links FROM users WHERE id = $1', [req.userId])).rows[0];
     let username = req.body.username === undefined ? cur.username : String(req.body.username || '').trim().replace(/^@/, '').toLowerCase();
     if (!/^[a-z0-9_.]{3,20}$/.test(username || '')) return res.status(400).json({ message: 'Username must be 3–20 characters: letters, numbers, _ or .', field: 'username' });
@@ -2675,7 +2675,7 @@ app.post('/api/users/profile', handle(async (req, res) => {
         'UPDATE users SET name = $1, phone = $2, country = $3, username = $4, bio = $5, links = $6 WHERE id = $7 RETURNING id, name, email, phone, country, username, bio, links',
         [name, phone, country || null, username, bio || null, links, req.userId]
     );
-    emitMany(await friendIdsOf(req.userId), 'friends:changed', {});      // friend der list e notun nam
+    emitMany(await friendIdsOf(req.userId), 'friends:changed', {});      // the new name in friends' lists
     res.status(200).json({ ok: true, user: rows[0] });
 }));
 
@@ -2690,14 +2690,14 @@ app.post('/api/users/password', handle(async (req, res) => {
     const next = String(req.body.password || '');
     if (next.length < 6 || next.length > 100) return res.status(400).json({ message: 'New password must be at least 6 characters.' });
     const u = (await db.query('SELECT password, password_set FROM users WHERE id = $1', [req.userId])).rows[0];
-    // Google diye khola account e age kono password chhilo na
+    // accounts created with Google had no password before
     if (u.password_set && !(await bcrypt.compare(current, u.password))) return res.status(400).json({ message: 'Current password is wrong.' });
     await db.query('UPDATE users SET password = $1, password_set = TRUE WHERE id = $2', [await bcrypt.hash(next, 10), req.userId]);
-    await revokeSessions(req.userId, req.sessionId);                  // onno sob device theke logout
+    await revokeSessions(req.userId, req.sessionId);                  // log out of all other devices
     res.status(200).json({ ok: true, message: 'Password changed. Other devices were logged out.' });
 }));
 
-// ekta browser/phone er nam: "Chrome · Windows"
+// a browser/phone name: "Chrome · Windows"
 function deviceName(ua) {
     ua = ua || '';
     const browser = /Edg\//.test(ua) ? 'Edge' : /OPR\/|Opera/.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox'
@@ -2716,7 +2716,7 @@ app.get('/api/sessions', handle(async (req, res) => {
     res.status(200).json({
         sessions: rows.map(r => ({
             id: r.id, device: deviceName(r.user_agent), created_at: r.created_at, last_used: r.last_used,
-            ip: (r.ip || '').replace(/(\d+)\.(\d+)$/, 'x.x'),            // pura IP dekhai na
+            ip: (r.ip || '').replace(/(\d+)\.(\d+)$/, 'x.x'),            // do not show the full IP
             current: r.id === req.sessionId
         })),
         legacy: !req.sessionId
@@ -2744,7 +2744,7 @@ app.post('/api/auth/logout', handle(async (req, res) => {
     res.status(200).json({ ok: true });
 }));
 
-// Delete Account: sob muche jay (message, group membership, file)
+// Delete Account: everything is deleted (messages, group memberships, files)
 app.post('/api/users/delete', handle(async (req, res) => {
     if (await isDemoUser(req.userId)) return res.status(403).json({ message: 'This is not available in the demo account.' });
     if (req.body.confirm !== 'DELETE') return res.status(400).json({ message: 'Type DELETE to confirm.' });
@@ -2753,7 +2753,7 @@ app.post('/api/users/delete', handle(async (req, res) => {
         return res.status(400).json({ message: 'Password is wrong.' });
     }
     const friends = await friendIdsOf(req.userId);
-    // je group e ami ekmatro admin, sekhane shobcheye purono member ke admin kori
+    // in groups where I am the only admin, make the oldest member admin
     const { rows: adminGroups } = await db.query(`
         SELECT gm.group_id FROM group_members gm
         WHERE gm.user_id = $1 AND gm.role = 'admin'
@@ -2765,7 +2765,7 @@ app.post('/api/users/delete', handle(async (req, res) => {
             WHERE group_id = $1 AND user_id = (SELECT user_id FROM group_members WHERE group_id = $1 AND user_id <> $2 ORDER BY joined_at LIMIT 1)
         `, [g.group_id, req.userId]);
     }
-    // Cloudinary file gulo (onno kothao forward kora na thakle)
+    // Cloudinary files (unless forwarded somewhere else)
     const { rows: files } = await db.query(
         "SELECT DISTINCT attachment_public_id AS pid, attachment_type AS t FROM messages WHERE sender_id = $1 AND attachment_public_id IS NOT NULL LIMIT 1000",
         [req.userId]
@@ -2784,12 +2784,12 @@ app.post('/api/users/delete', handle(async (req, res) => {
 }));
 
 // ==========================================
-// 21. FORGOT PASSWORD (email e 6 sonkhar code) - Brevo diye email
-// .env: BREVO_API_KEY, MAIL_FROM (Brevo te verify kora email), MAIL_FROM_NAME (choile)
+// 21. FORGOT PASSWORD (a 6-digit code by email) - email via Brevo
+// .env: BREVO_API_KEY, MAIL_FROM (an email verified in Brevo), MAIL_FROM_NAME (optional)
 // ==========================================
 const MAIL = { key: process.env.BREVO_API_KEY, from: process.env.MAIL_FROM, name: process.env.MAIL_FROM_NAME || 'TalkFav' };
 const mailReady = !!(MAIL.key && MAIL.from);
-if (!mailReady) console.warn('WARNING: BREVO_API_KEY / MAIL_FROM nai, Forgot Password er email jabe na.');
+if (!mailReady) console.warn('WARNING: BREVO_API_KEY / MAIL_FROM is missing, password reset and verification emails will not be sent.');
 const forgotRate = new Map();           // ip -> { count, start }
 
 async function sendMail(to, subject, html) {
@@ -2816,7 +2816,7 @@ app.post('/api/auth/forgot', handle(async (req, res) => {
     const email = String(req.body.email || '').trim().toLowerCase();
     const okMsg = { ok: true, message: 'If this email is registered, we sent a 6-digit code to it.' };
     const user = (await db.query('SELECT id, name, banned FROM users WHERE LOWER(email) = $1', [email])).rows[0];
-    if (!user || user.banned) return res.status(200).json(okMsg);          // account ache kina bolbo na
+    if (!user || user.banned) return res.status(200).json(okMsg);          // never reveal whether the account exists
 
     const code = String(crypto.randomInt(100000, 1000000));
     await db.query(`
@@ -2853,19 +2853,19 @@ app.post('/api/auth/reset', handle(async (req, res) => {
         await db.query('UPDATE password_resets SET attempts = attempts + 1 WHERE user_id = $1', [user.id]);
         return res.status(400).json({ message: 'Wrong code. ' + Math.max(0, 4 - row.attempts) + ' tries left.' });
     }
-    // code email e gechhilo, tai email ta-o jachai holo
+    // the code went to the email, so the email is verified too
     await db.query('UPDATE users SET password = $1, password_set = TRUE, email_verified = TRUE WHERE id = $2', [await bcrypt.hash(password, 10), user.id]);
     await db.query('DELETE FROM password_resets WHERE user_id = $1', [user.id]);
-    await revokeSessions(user.id);                                   // sob device theke logout
+    await revokeSessions(user.id);                                   // log out of all devices
     res.status(200).json({ ok: true, message: 'Password changed. Please log in with your new password.' });
 }));
 
 // ==========================================
-// 21b. EMAIL JACHAI (notun account): login er somoy email e 6 sonkhar code
+// 21b. EMAIL VERIFICATION (new accounts): a 6-digit code by email at login
 // ==========================================
 const limitVerify = rateLimit({ name: 'verify', windowMs: 15 * 60 * 1000, max: 15, message: 'Too many code attempts.', key: clientIp });
 
-// force = false hole: 1 minit er moddhe age pathano code thakle abar pathai na (email spam na hoy)
+// force = false: if a code was sent less than 1 minute ago, do not send again (avoids email spam)
 async function sendVerifyCode(user, force) {
     const old = (await db.query('SELECT sent_at, expires_at FROM email_verifications WHERE user_id = $1', [user.id])).rows[0];
     if (old && new Date(old.expires_at) > new Date() && Date.now() - new Date(old.sent_at).getTime() < 60 * 1000) {
@@ -2923,7 +2923,7 @@ app.post('/api/auth/verify-email/resend', limitVerify, handle(async (req, res) =
 }));
 
 // ==========================================
-// 22. PEOPLE YOU MAY KNOW (mutual friend dekhe)
+// 22. PEOPLE YOU MAY KNOW (based on mutual friends)
 // ==========================================
 app.get('/api/users/suggestions', handle(async (req, res) => {
     const { rows } = await db.query(`
@@ -2947,7 +2947,7 @@ app.get('/api/users/suggestions', handle(async (req, res) => {
 }));
 
 // ==========================================
-// 23. STICKER + LOCATION (message er notun dhoron)
+// 23. STICKER + LOCATION (new message types)
 // ==========================================
 const STICKERS = ['1f431', '1f436', '1f984', '1f43c', '1f98a', '1f438', '1f435', '1f427', '1f43b', '1f430', '1f428', '1f42f', '1f389', '1f496', '1f525', '1f44d', '1f602', '1f60d', '1f973', '1f62d', '1f60e', '1f914', '1f64f', '1f4af', '1f339', '1f355', '2615', '1f382', '1f308', '1f680', '1f47b', '1f381'];
 
@@ -2968,7 +2968,7 @@ function cleanLocation(a) {
 }
 
 // ==========================================
-// 24. SCHEDULED MESSAGES (nirdishto somoye nijei pathabe)
+// 24. SCHEDULED MESSAGES (sent automatically at a set time)
 // ==========================================
 app.post('/api/messages/schedule', handle(async (req, res) => {
     const group_id = parseInt(req.body.group_id, 10) || null;
@@ -3004,7 +3004,7 @@ app.post('/api/messages/scheduled/:id/cancel', handle(async (req, res) => {
     res.status(200).json({ ok: true });
 }));
 
-// somoy hole pathano (30 sec por por check)
+// send when it is time (checked every 30 sec)
 async function deliverScheduled() {
     let rows;
     try { rows = (await db.query('DELETE FROM scheduled_messages WHERE send_at <= NOW() RETURNING *')).rows; }
@@ -3078,12 +3078,12 @@ app.get('/api/chats/export', handle(async (req, res) => {
 }));
 
 // ==========================================
-// 26. ADMIN PANEL (.env e ADMIN_EMAILS=tomar@gmail.com)
+// 26. ADMIN PANEL (.env: ADMIN_EMAILS=you@gmail.com)
 // ==========================================
 const ADMIN_EMAILS = String(process.env.ADMIN_EMAILS || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
 async function isAdmin(userId) {
     if (!ADMIN_EMAILS.length) return false;
-    // email jachai kora thakte hobe: nahole keu admin er email diye account khule admin hoye jete parto
+    // the email must be verified: otherwise someone could register with the admin's email and become admin
     const r = await db.query('SELECT LOWER(email) AS e, email_verified FROM users WHERE id = $1', [userId]);
     return !!(r.rows[0] && r.rows[0].email_verified && ADMIN_EMAILS.includes(r.rows[0].e));
 }
@@ -3106,7 +3106,7 @@ app.get('/api/admin/stats', adminOnly(async (req, res) => {
     });
 }));
 
-// TRUST_PROXY thik ache kina dekhar jonno: "ip" jodi tomar ashol IP er sathe mile, setting thik
+// To check TRUST_PROXY: if "ip" matches your real IP, the setting is correct
 app.get('/api/admin/my-ip', adminOnly(async (req, res) => {
     res.status(200).json({ ip: clientIp(req), trust_proxy: app.get('trust proxy'), x_forwarded_for: req.headers['x-forwarded-for'] || null });
 }));
@@ -3142,7 +3142,7 @@ app.post('/api/admin/users/:id/ban', adminOnly(async (req, res) => {
     const ban = !!req.body.ban;
     const r = await db.query('UPDATE users SET banned = $1 WHERE id = $2', [ban, id]);
     if (!r.rowCount) return res.status(404).json({ message: 'User not found.' });
-    if (ban) await revokeSessions(id);            // sathe sathe sob device theke ber
+    if (ban) await revokeSessions(id);            // sign out of all devices immediately
     authCache.clear();
     res.status(200).json({ ok: true });
 }));
@@ -3158,10 +3158,10 @@ function logError(source, message, stack, path, userId, ua) {
     ).catch(() => {});
 }
 process.on('unhandledRejection', (err) => { console.error('unhandledRejection:', err); logError('server', err && err.message || String(err), err && err.stack, 'unhandledRejection'); });
-// 30 din er purono log muche felo
+// delete logs older than 30 days
 setInterval(() => db.query("DELETE FROM error_logs WHERE created_at < NOW() - INTERVAL '30 days'").catch(() => {}), 24 * 60 * 60 * 1000);
 
-// browser er bhul (dashboard.js pathay). login chharao, tai rate limit
+// browser errors (sent by dashboard.js). Works without login, hence the rate limit
 const limitClientLog = rateLimit({ name: 'clientlog', windowMs: 60 * 1000, max: 20, key: clientIp });
 app.post('/api/logs/client', limitClientLog, (req, res) => {
     const b = req.body || {};
@@ -3189,7 +3189,7 @@ app.post('/api/admin/errors/clear', adminOnly(async (req, res) => {
 // ==========================================
 const backupHash = (code) => crypto.createHash('sha256').update(String(code).replace(/[\s-]/g, '').toLowerCase() + ':' + JWT_SECRET).digest('hex');
 
-// login er majhpothe: password thik, ekhon 2FA code lagbe (5 minit er "ticket")
+// halfway through login: password is right, now the 2FA code is needed (a 5-minute "ticket")
 function signTicket(userId, purpose) {
     const p = purpose || '2fa';
     const payload = Buffer.from(JSON.stringify({ uid: userId, p, exp: Date.now() + (p === 'verify' ? 20 : 5) * 60 * 1000 })).toString('base64url');
@@ -3209,7 +3209,7 @@ function publicUser(user, token) {
              avatar: user.avatar || null, cover: user.cover || null, token };
 }
 
-// password / Google thik hole: 2FA chalu thakle ticket, na hole session + notun device hole alert
+// password / Google is right: ticket if 2FA is on, otherwise a session + an alert for a new device
 async function loginResult(user, req) {
     if (user.totp_enabled) return { need_2fa: true, ticket: signTicket(user.id), message: 'Enter the code from your authenticator app.' };
     const isNew = await isNewDevice(user.id, req);
@@ -3227,7 +3227,7 @@ app.post('/api/auth/2fa', limitTwoFa, handle(async (req, res) => {
     let ok = verifyTotp(user.totp_secret, code);
     let usedBackup = false;
     if (!ok && code.replace(/[\s-]/g, '').length === 10) {
-        // backup code (ekbar-i chole)
+        // backup code (works only once)
         const h = backupHash(code);
         const list = user.totp_backup || [];
         if (list.includes(h)) {
@@ -3248,7 +3248,7 @@ app.get('/api/2fa/status', handle(async (req, res) => {
     res.status(200).json({ enabled: !!u.totp_enabled, backup_left: (u.totp_backup || []).length, login_alerts: u.login_alerts });
 }));
 
-// chalu korar prothom dhap: notun gopon chabi (app e scan korar jonno)
+// first step of turning it on: a new secret key (to scan in the app)
 app.post('/api/2fa/setup', handle(async (req, res) => {
     if (await isDemoUser(req.userId)) return res.status(403).json({ message: 'This is not available in the demo account.' });
     const u = (await db.query('SELECT email, totp_enabled FROM users WHERE id = $1', [req.userId])).rows[0];
@@ -3259,7 +3259,7 @@ app.post('/api/2fa/setup', handle(async (req, res) => {
     res.status(200).json({ secret, otpauth: `otpauth://totp/${label}?secret=${secret}&issuer=TalkFav&algorithm=SHA1&digits=6&period=30` });
 }));
 
-// app er code diye jachai -> chalu + 8 ta backup code (ekbar-i dekhai)
+// verify with a code from the app -> turned on + 8 backup codes (shown only once)
 app.post('/api/2fa/enable', handle(async (req, res) => {
     const u = (await db.query('SELECT totp_pending FROM users WHERE id = $1', [req.userId])).rows[0];
     if (!u.totp_pending) return res.status(400).json({ message: 'Start the setup again.' });
@@ -3270,11 +3270,11 @@ app.post('/api/2fa/enable', handle(async (req, res) => {
     });
     await db.query('UPDATE users SET totp_secret = totp_pending, totp_pending = NULL, totp_enabled = TRUE, totp_backup = $1 WHERE id = $2',
         [codes.map(backupHash), req.userId]);
-    await revokeSessions(req.userId, req.sessionId);           // onno device e abar login (code soho)
+    await revokeSessions(req.userId, req.sessionId);           // logging in again on other devices (with the code)
     res.status(200).json({ ok: true, backup_codes: codes });
 }));
 
-// bondho: app er code othoba password lagbe
+// turning off: needs a code from the app or the password
 app.post('/api/2fa/disable', handle(async (req, res) => {
     const u = (await db.query('SELECT password, password_set, totp_secret, totp_enabled FROM users WHERE id = $1', [req.userId])).rows[0];
     if (!u.totp_enabled) return res.status(400).json({ message: 'Two-step verification is already off.' });
@@ -3285,7 +3285,7 @@ app.post('/api/2fa/disable', handle(async (req, res) => {
     res.status(200).json({ ok: true });
 }));
 
-// notun backup code (purono gulo batil)
+// new backup codes (the old ones stop working)
 app.post('/api/2fa/backup', handle(async (req, res) => {
     const u = (await db.query('SELECT totp_secret, totp_enabled FROM users WHERE id = $1', [req.userId])).rows[0];
     if (!u.totp_enabled) return res.status(400).json({ message: 'Turn on two-step verification first.' });
@@ -3296,14 +3296,14 @@ app.post('/api/2fa/backup', handle(async (req, res) => {
 }));
 
 // ==========================================
-// 29. NOTUN DEVICE E LOGIN HOLE SOTORKOTA (email + push)
+// 29. ALERT ON LOGIN FROM A NEW DEVICE (email + push)
 // ==========================================
 async function isNewDevice(userId, req) {
     const ua = String(req.headers['user-agent'] || '').slice(0, 300);
     const { rows } = await db.query('SELECT user_agent FROM sessions WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50', [userId]);
-    if (!rows.length) return false;                              // ekdom prothom login: alert na
+    if (!rows.length) return false;                              // the very first login: no alert
     const dev = deviceName(ua);
-    return !rows.some(r => deviceName(r.user_agent) === dev);    // eki browser + OS aage chhilo na
+    return !rows.some(r => deviceName(r.user_agent) === dev);    // this browser + OS has not been used before
 }
 
 async function sendLoginAlert(user, req) {
@@ -3344,7 +3344,7 @@ async function assignUsername(u) {
             if (r.rowCount) return name;
             const already = await db.query('SELECT username FROM users WHERE id = $1', [u.id]);
             if (already.rows[0] && already.rows[0].username) return already.rows[0].username;
-        } catch (e) { /* eki somoy onno keu nile abar cheshta */ }
+        } catch (e) { /* try again if someone else took it at the same moment */ }
     }
     return null;
 }
@@ -3364,7 +3364,7 @@ app.get('/api/users/username-available', handle(async (req, res) => {
 }));
 
 // ==========================================
-// 31. DEMO ACCOUNT (recruiter / visitor ek click e dekhte parbe)
+// 31. DEMO ACCOUNT (recruiters / visitors can look around with one click)
 // ==========================================
 const DEMO_EMAIL = 'demo@talkfav.app';
 async function isDemoUser(id) {
@@ -3372,9 +3372,9 @@ async function isDemoUser(id) {
     return !!(r.rows[0] && r.rows[0].is_demo);
 }
 
-// demo user + 2 jon demo bondhu + kichu chat + ekta group (protidin notun kore)
+// demo user + 2 demo friends + some chats + a group (refreshed daily)
 async function seedDemo() {
-    const pw = await bcrypt.hash(crypto.randomBytes(18).toString('hex'), 10);     // password diye login kora jabe na
+    const pw = await bcrypt.hash(crypto.randomBytes(18).toString('hex'), 10);     // cannot be used to log in with a password
     const people = [
         { email: DEMO_EMAIL, name: 'Demo Visitor', username: 'demo', bio: 'Exploring TalkFav 👋', country: 'Bangladesh' },
         { email: 'nadia.demo@talkfav.app', name: 'Nadia Rahman', username: 'nadia.demo', bio: 'Coffee, books and long voice notes.', country: 'Bangladesh' },
@@ -3396,7 +3396,7 @@ async function seedDemo() {
         }
     }
     const [demo, nadia, rafi] = ids;
-    // purono demo chat muche notun kore (onno user der sathe kichu chhui na)
+    // delete the old demo chats and create them again (other users are never touched)
     await db.query('DELETE FROM messages WHERE sender_id = ANY($1::int[]) OR receiver_id = ANY($1::int[])', [ids]);
     await db.query('DELETE FROM chat_groups WHERE created_by = ANY($1::int[])', [ids]);
     await db.query('DELETE FROM friend_requests WHERE sender_id = ANY($1::int[]) OR receiver_id = ANY($1::int[])', [ids]);
@@ -3438,7 +3438,7 @@ app.post('/api/auth/demo', limitDemo, handle(async (req, res) => {
     const token = await createSession(user.id, req);
     res.status(200).json({ message: 'Welcome to the demo!', user: publicUser(user, token) });
 }));
-// protidin demo notun kore (keu kichu bodlale-o)
+// refresh the demo every day (even if someone changed something)
 setInterval(() => seedDemo().catch(e => console.error('demo seed failed:', e.message)), 24 * 60 * 60 * 1000);
 
 // ==========================================
@@ -3446,7 +3446,7 @@ setInterval(() => seedDemo().catch(e => console.error('demo seed failed:', e.mes
 // ==========================================
 const REACTIONS = ['love', 'haha', 'like', 'wow', 'fire'];
 
-// Reaction: notun dile boshao/bodlao, eki ta abar dile tule nao
+// Reaction: a new one is set/replaced, the same one again removes it
 app.post('/api/messages/react', handle(async (req, res) => {
     const message_id = parseInt(req.body.message_id, 10);
     const reaction = req.body.reaction;
@@ -3463,7 +3463,7 @@ app.post('/api/messages/react', handle(async (req, res) => {
     if (same) {
         await db.query('DELETE FROM message_reactions WHERE message_id = $1 AND user_id = $2', [message_id, req.userId]);
     } else {
-        // ON CONFLICT ... DO UPDATE = na thakle notun, thakle bodlao
+        // ON CONFLICT ... DO UPDATE = insert if missing, update if present
         await db.query(`
             INSERT INTO message_reactions (message_id, user_id, reaction) VALUES ($1, $2, $3)
             ON CONFLICT (message_id, user_id) DO UPDATE SET reaction = EXCLUDED.reaction
@@ -3473,7 +3473,7 @@ app.post('/api/messages/react', handle(async (req, res) => {
     res.status(200).json({ ok: true, removed: same });
 }));
 
-// Pin / Unpin: conversation er je keu korte parbe, sobai dekhbe
+// Pin / Unpin: anyone in the conversation can do it, everyone sees it
 app.post('/api/messages/pin', handle(async (req, res) => {
     const message_id = parseInt(req.body.message_id, 10);
     const pin = !!req.body.pin;
@@ -3495,7 +3495,7 @@ app.post('/api/messages/pin', handle(async (req, res) => {
 const PERMISSION_VALUES = ['admins', 'all'];
 const MAX_GROUP_MEMBERS = 100;
 
-// je kaj korte "admins" ba "all" setting lage
+// actions that depend on the "admins" or "all" setting
 function allowed(group, setting) {
     return group.role === 'admin' || group[setting] === 'all';
 }
@@ -3506,7 +3506,7 @@ async function userNames(ids) {
     return rows.map(r => r.name);
 }
 
-// add korar moto manush: amar friend, block nai, ekhono member na
+// people who can be added: my friends, not blocked, not already members
 async function addableUsers(actorId, groupId, ids) {
     const friendIds = await friendIdsOf(actorId);
     const wanted = [...new Set(ids.map(Number).filter(Boolean))].filter(id => friendIds.includes(id));
@@ -3521,7 +3521,7 @@ async function addableUsers(actorId, groupId, ids) {
     return rows.map(r => r.id);
 }
 
-// Create Group: nam + (choile) description + friend der bachhai
+// Create Group: name + (optional) description + chosen friends
 app.post('/api/groups', handle(async (req, res) => {
     const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
     const description = typeof req.body.description === 'string' ? req.body.description.trim().slice(0, 500) : '';
@@ -3537,7 +3537,7 @@ app.post('/api/groups', handle(async (req, res) => {
         [name, description || null, req.userId]
     );
     const groupId = rows[0].id;
-    // je banalo se admin, baki sobai member
+    // the creator is admin, everyone else is a member
     await db.query("INSERT INTO group_members (group_id, user_id, role) VALUES ($1, $2, 'admin')", [groupId, req.userId]);
     await db.query(
         "INSERT INTO group_members (group_id, user_id, role) SELECT $1, unnest($2::int[]), 'member'",
@@ -3548,7 +3548,7 @@ app.post('/api/groups', handle(async (req, res) => {
     res.status(200).json({ ok: true, group_id: groupId });
 }));
 
-// amar sob group: unread, shesh message, member songkhya
+// all my groups: unread, last message, member count
 app.get('/api/groups', handle(async (req, res) => {
     const { rows } = await db.query(`
         SELECT g.id, g.name, g.photo, g.description, gm.role, gm.muted,
@@ -3602,7 +3602,7 @@ app.get('/api/groups/:id', handle(async (req, res) => {
             add_permission: g.add_permission, edit_permission: g.edit_permission, send_permission: g.send_permission,
             my_role: g.role, muted: g.muted
         },
-        // online shudhu friend der dekhano hoy (gopaniyota)
+        // online status is shown only for friends (privacy)
         members: await (async () => {
             const priv = (await db.query('SELECT id, hide_online, avatar_visibility FROM users WHERE id = ANY($1::int[])', [rows.map(r => r.id)])).rows;
             const pv = Object.fromEntries(priv.map(p => [p.id, p]));
@@ -3618,12 +3618,12 @@ app.get('/api/groups/:id', handle(async (req, res) => {
     });
 }));
 
-// Group Message History (pagination soho)
+// Group Message History (with pagination)
 app.get('/api/groups/:id/messages', handle(async (req, res) => {
     const id = parseInt(req.params.id, 10);
     if (!id || !(await groupAccess(id, req.userId))) return res.status(404).json({ message: 'Group not found.' });
     const data = await fetchConversation('m.group_id = $1', [id], req.userId, req.query);
-    // Seen by: amar message gulo koto jon porechhe (jara read receipts bondho rakhe na)
+    // Seen by: how many people have read my message (those who have not turned off read receipts)
     const { rows: mem } = await db.query(`
         SELECT gm.user_id, gm.last_read_id, u.read_receipts
         FROM group_members gm JOIN users u ON u.id = gm.user_id WHERE gm.group_id = $1
@@ -3640,7 +3640,7 @@ app.get('/api/groups/:id/messages', handle(async (req, res) => {
     res.status(200).json(data);
 }));
 
-// group khulle / dekhle porha hoyeche
+// opening / viewing the group marks it as read
 app.post('/api/groups/:id/read', handle(async (req, res) => {
     const id = parseInt(req.params.id, 10);
     await db.query(`
@@ -3648,7 +3648,7 @@ app.post('/api/groups/:id/read', handle(async (req, res) => {
         WHERE group_id = $1 AND user_id = $2
     `, [id, req.userId]);
     res.status(200).json({ ok: true });
-    // onnora "Seen by" update pabe (read receipts bondho thakle na)
+    // others get the "Seen by" update (not if read receipts are off)
     try {
         const me = (await db.query('SELECT read_receipts FROM users WHERE id = $1', [req.userId])).rows[0];
         if (me && me.read_receipts) emitMany((await groupMemberIds(id)).filter(x => x !== req.userId), 'group:read', { group_id: id, user_id: req.userId });
@@ -3673,7 +3673,7 @@ app.post('/api/groups/:id/update', handle(async (req, res) => {
     res.status(200).json({ ok: true });
 }));
 
-// Group Photo (Cloudinary). Khali pathale muche jay
+// Group Photo (Cloudinary). Sending nothing removes it
 app.post('/api/groups/:id/photo', handle(async (req, res) => {
     const id = parseInt(req.params.id, 10);
     const g = id && await groupAccess(id, req.userId);
@@ -3695,7 +3695,7 @@ app.post('/api/groups/:id/photo', handle(async (req, res) => {
     res.status(200).json({ ok: true });
 }));
 
-// Add Members (setting onujayi admin ba sobai)
+// Add Members (admins or everyone, per the setting)
 app.post('/api/groups/:id/members/add', handle(async (req, res) => {
     const id = parseInt(req.params.id, 10);
     const g = id && await groupAccess(id, req.userId);
@@ -3714,7 +3714,7 @@ app.post('/api/groups/:id/members/add', handle(async (req, res) => {
     res.status(200).json({ ok: true, added: toAdd.length });
 }));
 
-// Remove Members (shudhu admin; age admin role tule nite hobe)
+// Remove Members (admins only; their admin role must be removed first)
 app.post('/api/groups/:id/members/remove', handle(async (req, res) => {
     const id = parseInt(req.params.id, 10);
     const target = parseInt(req.body.user_id, 10);
@@ -3729,13 +3729,13 @@ app.post('/api/groups/:id/members/remove', handle(async (req, res) => {
 
     const before = await groupMemberIds(id);
     const name = (await userNames([target]))[0] || 'a member';
-    await systemMessage(id, req.userId, 'removed ' + name);           // she-o dekhuk ke tule dilo
+    await systemMessage(id, req.userId, 'removed ' + name);           // so they also see who removed them
     await db.query('DELETE FROM group_members WHERE group_id = $1 AND user_id = $2', [id, target]);
     emitMany(before, 'groups:changed', { group_id: id, removed: target });
     res.status(200).json({ ok: true });
 }));
 
-// Group Admin / Multiple Admins: admin banano ba admin theke soriye member kora
+// Group Admin / Multiple Admins: make someone admin or turn an admin back into a member
 app.post('/api/groups/:id/admins', handle(async (req, res) => {
     const id = parseInt(req.params.id, 10);
     const target = parseInt(req.body.user_id, 10);
@@ -3747,7 +3747,7 @@ app.post('/api/groups/:id/admins', handle(async (req, res) => {
 
     const r = await db.query('UPDATE group_members SET role = $1 WHERE group_id = $2 AND user_id = $3', [makeAdmin ? 'admin' : 'member', id, target]);
     if (!r.rowCount) return res.status(404).json({ message: 'This person is not in the group.' });
-    // anto ekjon admin thakbei
+    // there must always be at least one admin
     const admins = await db.query("SELECT COUNT(*)::int AS n FROM group_members WHERE group_id = $1 AND role = 'admin'", [id]);
     if (!admins.rows[0].n) {
         await db.query("UPDATE group_members SET role = 'admin' WHERE group_id = $1 AND user_id = $2", [id, target]);
@@ -3759,7 +3759,7 @@ app.post('/api/groups/:id/admins', handle(async (req, res) => {
     res.status(200).json({ ok: true });
 }));
 
-// Group Admin Permissions: ke add korte parbe, ke info bodlate parbe, ke message dite parbe
+// Group Admin Permissions: who can add people, who can edit info, who can send messages
 app.post('/api/groups/:id/settings', handle(async (req, res) => {
     const id = parseInt(req.params.id, 10);
     const g = id && await groupAccess(id, req.userId);
@@ -3779,7 +3779,7 @@ app.post('/api/groups/:id/settings', handle(async (req, res) => {
     res.status(200).json({ ok: true });
 }));
 
-// Group Notifications: nijer jonno mute / unmute
+// Group Notifications: mute / unmute for yourself
 app.post('/api/groups/:id/mute', handle(async (req, res) => {
     const id = parseInt(req.params.id, 10);
     const r = await db.query('UPDATE group_members SET muted = $1 WHERE group_id = $2 AND user_id = $3', [!!req.body.muted, id, req.userId]);
@@ -3788,7 +3788,7 @@ app.post('/api/groups/:id/mute', handle(async (req, res) => {
     res.status(200).json({ ok: true });
 }));
 
-// Leave Group: shesh admin chole gele shobcheye purono member admin hoy; keu na thakle group muche jay
+// Leave Group: if the last admin leaves, the oldest member becomes admin; if nobody is left, the group is deleted
 app.post('/api/groups/:id/leave', handle(async (req, res) => {
     const id = parseInt(req.params.id, 10);
     const g = id && await groupAccess(id, req.userId);
@@ -3819,12 +3819,12 @@ app.post('/api/groups/:id/leave', handle(async (req, res) => {
 // ==========================================
 const PORT = process.env.PORT || 3000;
 server.on('error', (err) => {
-    if (err.code === 'EADDRINUSE') console.error(`Port ${PORT} already in use! Age purono "node server.js" bondho koro (Ctrl + C).`);
+    if (err.code === 'EADDRINUSE') console.error(`Port ${PORT} already in use! Stop the old "node server.js" first (Ctrl + C).`);
     else console.error('Server error:', err);
     process.exit(1);
 });
 
-// age database thik ache kina dekho, tarpor server chalu
+// check the database first, then start the server
 setupDatabase()
     .then(() => {
         console.log('Connected to PostgreSQL database');
@@ -3833,6 +3833,6 @@ setupDatabase()
     })
     .catch((err) => {
         console.error('Database setup failed:', err.message);
-        console.error('DATABASE_URL thik ache kina, ar Aiven e service "Running" kina dekho.');
+        console.error('Check that DATABASE_URL is correct and that the Aiven service is "Running".');
         process.exit(1);
     });

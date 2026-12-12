@@ -1,20 +1,20 @@
 /* =====================================================
-   TalkFav — Login + Register er sob kaj
-   (theme, password dekha, Caps Lock, bhul dekhano, button animation,
-    "Welcome back", somoy onujayi shubhechha, Remember me)
+   TalkFav — everything for Login + Register
+   (theme, show password, Caps Lock, error messages, button animation,
+    "Welcome back", time-of-day greeting, Remember me)
    ===================================================== */
 (function () {
     const $ = (id) => document.getElementById(id);
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     // ---------- Remember me ----------
-    // Tik na dile: browser bondho korle logout. Ekta "session cookie" (browser bondho hole muche jay) diye bujhi
+    // Not ticked: closing the browser logs you out. Detected with a "session cookie" (deleted when the browser closes)
     function markSession(remember) {
         document.cookie = 'tf_alive=1; path=/; SameSite=Lax';
         if (remember) localStorage.removeItem('tf_temp');
         else localStorage.setItem('tf_temp', '1');
     }
-    // ei device e shesh je login korechhe (porer bar "Welcome back" er jonno)
+    // the last person who logged in on this device (for "Welcome back" next time)
     function rememberAccount(user) {
         try {
             const avatar = user.avatar && user.avatar.length < 150000 ? user.avatar : null;
@@ -26,13 +26,13 @@
         markSession(remember);
         rememberAccount(user);
     }
-    // Google login (google-login.js) o eta use kore
+    // Google login (google-login.js) uses this too
     window.TalkFavAuth = {
         finishLogin: (user) => finishLogin(user, $('remember') ? $('remember').checked : true),
         twoFactor: (ticket) => showTwoFactor(ticket, $('remember') ? $('remember').checked : true)
     };
 
-    // ---------- 2-step verification (login er dwitiyo dhap) ----------
+    // ---------- 2-step verification (second step of login) ----------
     function showTwoFactor(ticket, remember) {
         const card = $('authCard');
         const loginForm = $('loginForm');
@@ -105,7 +105,7 @@
         setTimeout(() => $('tfCode').focus(), 50);
     }
 
-    // ---------- Email jachai (notun account er prothom login) ----------
+    // ---------- Email verification (first login of a new account) ----------
     function showVerifyEmail(ticket, email, remember) {
         const card = $('authCard');
         const loginForm = $('loginForm');
@@ -177,7 +177,7 @@
         setTimeout(() => $('vfCode').focus(), 50);
     }
 
-    // aage thekei login kora thakle sorasori dashboard
+    // already logged in: go straight to the dashboard
     try {
         const u = JSON.parse(localStorage.getItem('user') || 'null');
         const temp = localStorage.getItem('tf_temp') === '1' && !/(^|;\s*)tf_alive=1/.test(document.cookie);
@@ -196,12 +196,12 @@
         paintTheme();
     });
 
-    // ---------- somoy onujayi shubhechha ----------
+    // ---------- time-of-day greeting ----------
     const h = new Date().getHours();
     const greet = h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
     if ($('greet')) $('greet').textContent = greet;
 
-    // ---------- password dekha / lukano ----------
+    // ---------- show / hide password ----------
     document.querySelectorAll('.eye-btn').forEach(btn => {
         const input = btn.parentElement.querySelector('input');
         btn.addEventListener('click', () => {
@@ -215,7 +215,7 @@
         });
     });
 
-    // ---------- Caps Lock sotorkota ----------
+    // ---------- Caps Lock warning ----------
     const pw = $('password');
     if (pw) {
         const hint = pw.closest('.input-group').querySelector('.caps-hint');
@@ -225,7 +225,7 @@
         pw.addEventListener('blur', () => { hint.hidden = true; });
     }
 
-    // ---------- bhul dekhano ----------
+    // ---------- showing errors ----------
     function setError(id, msg) {
         const input = $(id);
         const err = $(id + 'Error');
@@ -244,7 +244,7 @@
         const card = $('authCard');
         if (reduce || !card) return;
         card.classList.remove('shake');
-        void card.offsetWidth;                    // abar animation chalate
+        void card.offsetWidth;                    // to run the animation again
         card.classList.add('shake');
     }
     document.querySelectorAll('.field input').forEach(inp => {
@@ -271,7 +271,7 @@
     // =====================================================
     const loginForm = $('loginForm');
     if (loginForm) {
-        // "Welcome back": ei device e aage keu login korle tar chhobi, nam, email
+        // "Welcome back": the photo, name and email of whoever logged in on this device before
         try {
             const params = new URLSearchParams(location.search);
             const fromRegister = params.get('email');
@@ -294,7 +294,7 @@
             }
         } catch (e) {}
 
-        // Demo account: ek click e dhuke dekha (password chhara)
+        // Demo account: look around with one click (no password)
         const demoBtn = $('demoBtn');
         if (demoBtn) demoBtn.addEventListener('click', async () => {
             demoBtn.disabled = true;
@@ -353,7 +353,7 @@
     // =====================================================
     const regForm = $('registerForm');
     if (regForm) {
-        // password er shokti
+        // password strength
         const meter = $('strength');
         const label = $('strengthLabel');
         $('password').addEventListener('input', () => {
@@ -369,7 +369,7 @@
             label.textContent = ['', 'Weak', 'Fair', 'Good', 'Strong'][score];
         });
 
-        // ghor theke ber holei jachai
+        // check each field as soon as you leave it
         const rules = {
             name: (v) => !v ? 'Please enter your name.' : '',
             email: (v) => !v ? 'Please enter your email.' : (!emailOk(v) ? 'Please enter a valid email address.' : ''),

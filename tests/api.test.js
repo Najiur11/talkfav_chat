@@ -1,5 +1,5 @@
-// API tests: asol server chalu kore (test database e) HTTP diye porikkha
-// Lage: DATABASE_URL_TEST (CI te GitHub Actions nijei Postgres dey)
+// API tests: start the real server (on a test database) and test it over HTTP
+// Needs: DATABASE_URL_TEST (in CI, GitHub Actions provides Postgres)
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('child_process');
@@ -33,7 +33,7 @@ async function newUser(name) {
 }
 
 test('TalkFav API', { skip: !DB && 'DATABASE_URL_TEST is not set' }, async (t) => {
-    // ---- server chalu ----
+    // ---- start the server ----
     server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
         env: { ...process.env, DATABASE_URL: DB, PORT: String(PORT), JWT_SECRET: 'test-secret', DB_SSL: 'false', ADMIN_EMAILS: '' },
         stdio: ['ignore', 'pipe', 'pipe']
@@ -139,7 +139,7 @@ test('TalkFav API', { skip: !DB && 'DATABASE_URL_TEST is not set' }, async (t) =
     });
 
     await t.test('a fake X-Forwarded-For cannot dodge the login limit', async () => {
-        // proxy (Render) ashol IP ta shesh e jog kore; samner ongsho user nijei bodlate pare
+        // the proxy (Render) appends the real IP at the end; the user can change the part before it
         let last;
         for (let i = 0; i < 11; i++) last = await api('/api/login', { body: { email: C.email, password: 'nope' + i }, headers: { 'X-Forwarded-For': '1.2.3.' + i + ', 10.202.0.1' } });
         assert.equal(last.status, 429);
@@ -174,7 +174,7 @@ test('TalkFav API', { skip: !DB && 'DATABASE_URL_TEST is not set' }, async (t) =
         assert.ok(friends.friends.length >= 2);
         assert.equal((await api('/api/users/delete', { token: d.user.token, body: { confirm: 'DELETE' } })).status, 403);
         assert.equal((await api('/api/friend-request/send', { token: d.user.token, body: { receiver_id: A.id } })).status, 403);
-        // shared account: keu nam / chhobi / username bodlate ba file tulte parbe na
+        // shared account: nobody can change the name / photo / username or upload files
         assert.equal((await api('/api/users/profile', { token: d.user.token, body: { name: 'HACKED', username: 'hacked_demo' } })).status, 403);
         assert.equal((await api('/api/users/avatar', { token: d.user.token, body: { avatar: null } })).status, 403);
         assert.equal((await api('/api/upload/sign', { token: d.user.token, body: { kind: 'image', size: 10, name: 'a.jpg' } })).status, 403);

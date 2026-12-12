@@ -1,4 +1,4 @@
-// Unit tests: database chhara, choto choto function
+// Unit tests: small functions, no database
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('crypto');
@@ -20,7 +20,7 @@ test('verifyTotp accepts the current code and rejects wrong ones', () => {
     const secret = base32Encode(crypto.randomBytes(20));
     const now = Math.floor(Date.now() / 30000);
     assert.equal(verifyTotp(secret, totpAt(secret, now)), true);
-    assert.equal(verifyTotp(secret, totpAt(secret, now - 1)), true);   // phone er ghori ektu pichone
+    assert.equal(verifyTotp(secret, totpAt(secret, now - 1)), true);   // the phone clock is slightly behind
     assert.equal(verifyTotp(secret, totpAt(secret, now + 5)), false);
     assert.equal(verifyTotp(secret, 'abcdef'), false);
     assert.equal(verifyTotp(secret, ''), false);

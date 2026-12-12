@@ -1,5 +1,5 @@
 /* =====================================================
-   Forgot Password (login page): email e 6 sonkhar code -> notun password
+   Forgot Password (login page): a 6-digit code by email -> new password
    ===================================================== */
 (function () {
     const link = [...document.querySelectorAll('a')].find(a => /forgot password/i.test(a.textContent));

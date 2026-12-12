@@ -1,15 +1,15 @@
 /* =====================================================
    TalkFav Landing — glassy green
-   Sob rong ekhane (ei :root er moddhe). Notun logo ashle shudhu
-   --emerald, --emerald-2, --teal bodlalei puro page bodlabe.
+   All colors are here (inside this :root). For a new logo, changing only
+   --emerald, --emerald-2, --teal updates the whole page.
    ===================================================== */
 :root {
-  /* brand (sobuj gradient) */
+  /* brand (green gradient) */
   --emerald: #0E8F5B;
   --emerald-2: #12B07A;
   --teal: #0D9C94;
   --grad: linear-gradient(120deg, var(--emerald) 0%, var(--emerald-2) 45%, var(--teal) 100%);
-  --grad-soft: linear-gradient(120deg, #6EE7B7 0%, #5EEAD4 100%);   /* gaarho pichone lekhar gradient */
+  --grad-soft: linear-gradient(120deg, #6EE7B7 0%, #5EEAD4 100%);   /* text gradient on dark backgrounds */
 
   /* page (light) */
   --forest: #0B3D2E;
@@ -21,13 +21,13 @@
   --line: #DCEBE3;
   --shadow: 0 1px 2px rgba(11, 61, 46, .06), 0 14px 34px -14px rgba(11, 61, 46, .2);
 
-  /* hero (sobsomoy gaarho) */
+  /* hero (always dark) */
   --hero-bg-1: #04261C;
   --hero-bg-2: #083A2B;
   --hero-text: #EAFBF3;
   --hero-soft: #A8CFC0;
 
-  /* kach (glass) */
+  /* glass */
   --glass: rgba(255, 255, 255, .09);
   --glass-strong: rgba(255, 255, 255, .14);
   --glass-line: rgba(255, 255, 255, .18);
@@ -64,7 +64,7 @@ body {
 img, svg { display: block; }
 a { color: inherit; }
 :focus-visible { outline: 3px solid var(--emerald-2); outline-offset: 3px; border-radius: 10px; }
-/* boro screen e page chowra hoy (dui pashe beshi khali jayga thake na), choto screen e 20px kore margin */
+/* wider page on big screens (no big empty space on the sides), 20px margin on small screens */
 .wrap { width: min(1520px, 90vw); margin-inline: auto; }
 @media (max-width: 700px) { .wrap { width: calc(100% - 40px); } }
 h1, h2, h3 { font-family: var(--display); color: var(--forest); margin: 0; letter-spacing: -0.02em; }
@@ -83,7 +83,7 @@ p { margin: 0; }
 .btn:active { transform: scale(.98); }
 .btn svg { width: 19px; height: 19px; }
 .btn-primary { background: var(--grad); color: #fff; box-shadow: 0 10px 26px -10px rgba(18, 176, 122, .75); position: relative; overflow: hidden; isolation: isolate; }
-/* sobuj button e mouse rakhle alor jholok */
+/* a flash of light when hovering the green button */
 .btn-primary::after {
   content: ""; position: absolute; inset: 0; z-index: -1; transform: translateX(-120%) skewX(-20deg);
   background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .35), transparent);
@@ -96,7 +96,7 @@ p { margin: 0; }
 .btn-glass:hover { background: var(--glass-strong); }
 
 /* =====================================================
-   NAV (shuru te hero er upore kach; scroll korle page er rong)
+   NAV (glass over the hero at first; page color after scrolling)
    ===================================================== */
 .nav { position: fixed; inset: 0 0 auto; z-index: 60; transition: background .25s, border-color .25s, box-shadow .25s; border-bottom: 1px solid transparent; }
 .nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 72px; gap: 16px; }
@@ -108,7 +108,7 @@ p { margin: 0; }
 }
 .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; font: 800 27px/1 var(--display); letter-spacing: -0.03em; color: inherit; }
 .nav.solid .brand { color: var(--forest); }
-/* LOGO: notun logo ashle ei box er bhitorer SVG / img bodlao */
+/* LOGO: replace the SVG / img inside this box when there is a new logo */
 .brand-mark { width: 42px; height: 42px; display: grid; place-items: center; filter: drop-shadow(0 4px 10px rgba(18, 176, 122, .45)); }
 .brand-mark svg { width: 42px; height: 42px; }
 @media (max-width: 480px) { .brand { font-size: 23px; } .brand-mark, .brand-mark svg { width: 36px; height: 36px; } }
@@ -126,7 +126,7 @@ p { margin: 0; }
 .nav.on-dark .btn-ghost { background: var(--glass); border-color: var(--glass-line); color: var(--hero-text); }
 .menu-btn { display: none; }
 
-/* phone er menu */
+/* phone menu */
 .mobile-menu {
   position: fixed; inset: 72px 12px auto; z-index: 59; padding: 18px; border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
@@ -141,7 +141,7 @@ p { margin: 0; }
 }
 
 /* =====================================================
-   HERO (gaarho sobuj + bhasoman alo + kach)
+   HERO (dark green + floating lights + glass)
    ===================================================== */
 .hero {
   position: relative; overflow: hidden; color: var(--hero-text);
@@ -150,7 +150,7 @@ p { margin: 0; }
 }
 .hero h1 { color: var(--hero-text); }
 
-/* pichoner 3 ta noram alo (khub dhire bhase) */
+/* the 3 soft background lights (drift very slowly) */
 .glow { position: absolute; border-radius: 50%; filter: blur(70px); opacity: .55; pointer-events: none; will-change: transform; }
 .glow-a { width: clamp(420px, 34vw, 680px); height: clamp(420px, 34vw, 680px); left: -140px; top: -120px; background: #12B07A; animation: drift-a 26s ease-in-out infinite alternate; }
 .glow-b { width: clamp(380px, 30vw, 620px); height: clamp(380px, 30vw, 620px); right: -120px; top: 80px; background: #0D9C94; animation: drift-b 32s ease-in-out infinite alternate; }
@@ -158,7 +158,7 @@ p { margin: 0; }
 @keyframes drift-a { to { transform: translate(120px, 80px) scale(1.1); } }
 @keyframes drift-b { to { transform: translate(-90px, 60px) scale(.92); } }
 @keyframes drift-c { to { transform: translate(-120px, -40px) scale(1.15); } }
-/* halka "dana" texture, jate gradient e daag na pore */
+/* a light "grain" texture so the gradient does not show banding */
 .hero::after {
   content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .06; mix-blend-mode: overlay;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
@@ -173,8 +173,8 @@ p { margin: 0; }
 .hero-note span { display: inline-flex; align-items: center; gap: 6px; }
 .hero-note svg { width: 16px; height: 16px; color: #6EE7B7; }
 
-/* kacher chat card */
-.chat-stage { position: relative; padding-bottom: 60px; width: 100%; max-width: 540px; margin-left: auto; }   /* card er soman chowra, tai pichoner panel char pashe soman */
+/* glass chat card */
+.chat-stage { position: relative; padding-bottom: 60px; width: 100%; max-width: 540px; margin-left: auto; }   /* as wide as the card, so the panel behind is even on all four sides */
 @media (max-width: 920px) { .chat-stage { margin-inline: auto; } }
 .glass {
   background: var(--glass); border: 1px solid var(--glass-line); box-shadow: var(--glass-shine), 0 30px 60px -30px rgba(0, 0, 0, .55);
@@ -219,7 +219,7 @@ p { margin: 0; }
 .call-float .end { margin-left: auto; width: 38px; height: 38px; border-radius: 50%; background: #EF4444; display: grid; place-items: center; }
 .call-float .end svg { width: 18px; height: 18px; transform: rotate(135deg); }
 
-/* hero er niche: ek nojore 3 ta kaj */
+/* below the hero: 3 features at a glance */
 .glance {
   position: relative; z-index: 1; display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 72px;
   border-top: 1px solid var(--glass-line);
@@ -242,10 +242,10 @@ p { margin: 0; }
 }
 @media (max-width: 640px) {
   .glow { filter: blur(50px); }
-  .glass, .btn-glass, .nav.solid, .mobile-menu { --blur: blur(10px); }     /* durbol phone e halka blur */
+  .glass, .btn-glass, .nav.solid, .mobile-menu { --blur: blur(10px); }     /* lighter blur on weak phones */
 }
 
-/* page khule chat er bubble gulo ekbar kore ashe */
+/* the chat bubbles appear one by one when the page opens */
 .reveal { opacity: 0; transform: translateY(10px) scale(.98); }
 .play .reveal { animation: pop .45s cubic-bezier(.2, .8, .2, 1) forwards; }
 @keyframes pop { to { opacity: 1; transform: none; } }
@@ -307,7 +307,7 @@ section { padding: 100px 0; }
 .more-list li { display: flex; gap: 8px; align-items: center; }
 .more-list svg { width: 16px; height: 16px; flex: none; }
 
-/* ---------- steps (asol 3 ta dhap) ---------- */
+/* ---------- steps (the 3 real steps) ---------- */
 .steps-band { background: var(--mint); border-radius: 40px; padding: 64px clamp(20px, 5vw, 64px); }
 .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; counter-reset: s; }
 .step::before {
@@ -347,7 +347,7 @@ section { padding: 100px 0; }
 .faq details[open] summary::after { transform: rotate(45deg); }
 .faq details p { color: var(--text-soft); padding-bottom: 20px; }
 
-/* ---------- final CTA (gaarho + kach) ---------- */
+/* ---------- final CTA (dark + glass) ---------- */
 .cta {
   position: relative; overflow: hidden; border-radius: 40px; padding: 76px clamp(20px, 6vw, 80px); color: var(--hero-text);
   background: radial-gradient(120% 120% at 100% 0%, #0E4A37 0%, var(--hero-bg-1) 65%);
@@ -367,7 +367,7 @@ footer nav { display: flex; gap: 22px; flex-wrap: wrap; }
 footer a { text-decoration: none; }
 footer a:hover { color: var(--forest); }
 
-/* je kom animation chay tar jonno sob thir */
+/* everything still for people who prefer less motion */
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .glow, .typing i, .mini-call .ring { animation: none; }
@@ -377,7 +377,7 @@ footer a:hover { color: var(--forest); }
 
 
 /* =====================================================
-   PATA (leaf) - dui mode e, khub dhire dole
+   LEAF - in both modes, sways very slowly
    ===================================================== */
 .leaf { position: absolute; pointer-events: none; fill: none; stroke: #6EE7B7; stroke-width: 1.4; opacity: .12; transform-origin: 50% 100%; animation: sway 9s ease-in-out infinite alternate; }
 .leaf-1 { width: 170px; height: 270px; left: -40px; top: 120px; transform: rotate(-24deg); animation-duration: 10s; }
@@ -388,20 +388,20 @@ footer a:hover { color: var(--forest); }
 @keyframes sway { from { rotate: -3deg; } to { rotate: 3deg; } }
 @media (max-width: 760px) { .leaf-2, .leaf-4 { display: none; } }
 
-/* mouse er sathe noram alo (shudhu computer e) */
+/* soft light following the mouse (computers only) */
 .glow-mouse {
   width: 420px; height: 420px; left: 0; top: 0; opacity: 0; background: #34D399; filter: blur(90px);
   transform: translate(calc(var(--mx, 50vw) - 210px), calc(var(--my, 300px) - 210px)); transition: opacity .6s;
 }
 .hero.mouse-on .glow-mouse { opacity: .28; }
 
-/* chat: typing chinho ta sesh message ashar age chole jay */
+/* chat: the typing indicator disappears before the last message arrives */
 .play .typing-once { animation: pop .45s cubic-bezier(.2, .8, .2, 1) 3.5s forwards, vanish .3s ease 4.7s forwards; }
 @keyframes vanish { to { opacity: 0; height: 0; padding-top: 0; padding-bottom: 0; margin-top: -10px; border-width: 0; } }
 .bubble .react { bottom: -13px; }
 
 /* =====================================================
-   LIGHT MODE: Hero sada, kintu chat er pichone gaarho sobuj panel
+   LIGHT MODE: white hero, but a dark green panel behind the chat
    ===================================================== */
 [data-theme="light"] .hero { background: radial-gradient(120% 90% at 0% 0%, #E6F8EF 0%, #F5FBF8 55%, #FFFFFF 100%); color: var(--text); }
 [data-theme="light"] .hero h1 { color: var(--forest); }
@@ -427,12 +427,12 @@ footer a:hover { color: var(--forest); }
 @media (max-width: 920px) {
   [data-theme="light"] .glance div + div { border-top-color: var(--line); }
 }
-/* light mode e hero er upore nav er lekha gaarho */
+/* dark nav text over the hero in light mode */
 [data-theme="light"] .nav:not(.solid) { color: var(--forest); }
 [data-theme="light"] .nav:not(.solid) .icon-btn { background: rgba(255, 255, 255, .7); border-color: var(--line); color: var(--forest); }
 
 /* =====================================================
-   SCROLL e bhese otha (shudhu prothombar)
+   Fade in on SCROLL (first time only)
    ===================================================== */
 .js [data-reveal] { opacity: 0; transform: translateY(26px); transition: opacity .8s ease, transform .8s cubic-bezier(.2, .8, .2, 1); }
 .js [data-reveal].in { opacity: 1; transform: none; }
@@ -443,7 +443,7 @@ footer a:hover { color: var(--forest); }
 .bento [data-reveal]:nth-child(6) { transition-delay: .06s; }
 .bento [data-reveal]:nth-child(7) { transition-delay: .14s; }
 
-/* feature card gulo jibonto (chokher samne ashle) */
+/* feature cards come alive (when they come into view) */
 .js .mini-react span { opacity: 0; transform: scale(.4); }
 .in .mini-react span { animation: popin .5s cubic-bezier(.3, 1.6, .5, 1) forwards; }
 .in .mini-react span:nth-child(1) { animation-delay: .5s; }
@@ -471,13 +471,13 @@ footer a:hover { color: var(--forest); }
 
 
 /* =====================================================
-   LIGHT MODE: shudhu sada kach (pichone kono gaarho pot nei)
+   LIGHT MODE: plain white glass only (no dark backdrop behind it)
    ===================================================== */
 [data-theme="light"] .glass {
   background: rgba(255, 255, 255, .58); border-color: rgba(14, 143, 91, .16); color: var(--text);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .95), 0 30px 70px -34px rgba(11, 61, 46, .35);
 }
-/* kacher pichone noram pudina alo, jate kach ta "kach" er moto dekhay */
+/* soft mint light behind the glass, so it looks like real glass */
 [data-theme="light"] .chat-stage::after {
   content: ""; position: absolute; z-index: -1; inset: 8% 4% 18% 8%; border-radius: 50%;
   background: radial-gradient(closest-side, rgba(52, 211, 153, .45), rgba(45, 212, 191, .18) 60%, transparent);
@@ -497,7 +497,7 @@ footer a:hover { color: var(--forest); }
 [data-theme="light"] .call-float b { color: var(--forest); }
 [data-theme="light"] .call-float small { color: var(--text-soft); }
 
-/* shesh CTA: light e gaarho pot nei, shudhu kach + noram alo */
+/* final CTA: no dark backdrop in light mode, only glass + soft light */
 [data-theme="light"] .cta { background: none; padding: 30px 0; overflow: visible; }
 [data-theme="light"] .cta .glow-a { background: #A7F3D0; opacity: .5; right: 2%; top: -60px; width: 380px; height: 380px; filter: blur(80px); }
 [data-theme="light"] .cta .glow-b { background: #99F6E4; opacity: .45; left: 4%; bottom: -60px; width: 360px; height: 360px; filter: blur(80px); }

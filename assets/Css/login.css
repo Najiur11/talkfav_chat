@@ -80,7 +80,7 @@ body { margin: 0; }
   backdrop-filter: var(--card-blur);
 }
 
-/* phone / small screen: logo + headline upore, form niche */
+/* phone / small screen: logo + headline on top, form below */
 @media (max-width: 900px) {
   .login-page { grid-template-columns: 1fr; gap: 24px; padding: 70px 20px 30px; }
   .brand-panel { text-align: center; }
@@ -89,7 +89,7 @@ body { margin: 0; }
   .brand-sub, .feature-chips { display: none; }
 }
 
-/* theme onujayi logo */
+/* logo according to the theme */
 .logo-dark { display: none; }
 [data-theme="dark"] .logo-light { display: none; }
 [data-theme="dark"] .logo-dark  { display: block; }

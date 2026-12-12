@@ -18,7 +18,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap" rel="stylesheet">
 <script>
-  /* app er sathe eki theme (dark / light), page aanke deyar agei */
+  /* same theme as the app (dark / light), before the page is drawn */
   (function () {
     var t = localStorage.getItem('theme');
     if (!t) t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
@@ -34,7 +34,7 @@
 <header class="nav on-dark" id="nav">
   <div class="wrap">
     <a class="brand" href="/" aria-label="TalkFav home">
-      <!-- LOGO: notun logo ashle ei span er bhitore img / svg bosao (logo/talkfav-logo.svg) -->
+      <!-- LOGO: put the new logo img / svg inside this span (logo/talkfav-logo.svg) -->
       <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><defs><linearGradient id="tfLogo" x1="2" y1="3" x2="22" y2="21" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#0E8F5B"/><stop offset=".5" stop-color="#12B07A"/><stop offset="1" stop-color="#0D9C94"/></linearGradient></defs><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-4-1L3 20l1.2-4.4A8.4 8.4 0 1 1 21 11.5z" fill="none" stroke="url(#tfLogo)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.5 11.2c0-1.3 1-2.2 2.1-2.2.8 0 1.4.4 1.4.4s.6-.4 1.4-.4c1.2 0 2.1.9 2.1 2.2 0 2-3.5 4-3.5 4s-3.5-2-3.5-4z" fill="url(#tfLogo)"/></svg></span>
       TalkFav
     </a>
@@ -56,7 +56,7 @@
   </div>
 </header>
 
-<!-- phone er menu (☰ chaple) -->
+<!-- phone menu (opens with ☰) -->
 <div class="mobile-menu" id="mobileMenu" hidden>
   <a href="#features">Features</a>
   <a href="#start">How to start</a>
@@ -68,12 +68,12 @@
 </div>
 
 <main id="main">
-<!-- ================= HERO (gaarho sobuj + kach) ================= -->
+<!-- ================= HERO (dark green + glass) ================= -->
 <section class="hero" id="hero" aria-labelledby="heroTitle">
   <span class="glow glow-a" aria-hidden="true"></span>
   <span class="glow glow-b" aria-hidden="true"></span>
   <span class="glow glow-c" aria-hidden="true"></span>
-  <!-- halka pata (dui mode e, khub dhire dole) -->
+  <!-- faint leaves (in both modes, sway very slowly) -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
       <symbol id="leafA" viewBox="0 0 100 160"><path d="M50 156C50 120 14 104 10 64 6 26 34 6 50 2c16 4 44 24 40 62-4 40-40 56-40 92z"/><path d="M50 156V20M50 60 28 40M50 82 24 62M50 104 30 88M50 60l22-20M50 82l26-20M50 104l20-16"/></symbol>
@@ -103,7 +103,7 @@
         </div>
       </div>
 
-      <!-- kacher chat (bubble gulo ekbar kore ashe) -->
+      <!-- glass chat (the bubbles appear one by one) -->
       <div class="chat-stage" id="chatStage" aria-hidden="true">
         <div class="chat-card glass">
           <div class="chat-head">
@@ -129,7 +129,7 @@
       </div>
     </div>
 
-    <!-- ek nojore: app ta ki kore -->
+    <!-- at a glance: what the app does -->
     <div class="glance" data-reveal>
       <div><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-4-1L3 20l1.2-4.4A8.4 8.4 0 1 1 21 11.5z"/></svg></span><p><b>Chat</b><span>One-to-one and group chats that update instantly.</span></p></div>
       <div><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 8-6 4 6 4V8z"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg></span><p><b>Call</b><span>Audio and video calls, even on mobile data.</span></p></div>
@@ -206,7 +206,7 @@
   </div>
 </section>
 
-<!-- ================= HOW TO START (asol 3 ta dhap) ================= -->
+<!-- ================= HOW TO START (the 3 real steps) ================= -->
 <section id="start" aria-labelledby="startTitle">
   <div class="wrap">
     <div class="steps-band">
@@ -246,7 +246,7 @@
   </div>
 </section>
 
-<!-- ================= TECH (portfolio er jonno) ================= -->
+<!-- ================= TECH (for the portfolio) ================= -->
 <section aria-labelledby="techTitle" style="padding-top:24px">
   <div class="wrap center">
     <div class="sec-head center" data-reveal>
@@ -290,7 +290,7 @@
   </div>
 </section>
 
-<!-- ================= FINAL CTA (gaarho + kach) ================= -->
+<!-- ================= FINAL CTA (dark + glass) ================= -->
 <section aria-labelledby="ctaTitle" style="padding-top:24px">
   <div class="wrap">
     <div class="cta" data-reveal>

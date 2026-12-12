@@ -1,9 +1,9 @@
 
 /* =====================================================
-   PWA: TalkFav ke phone / computer e "app" hisebe install
-   - service worker chalu kore (druto load + offline page)
-   - "Install TalkFav" button dekhay (Android/Chrome e sorasori, iPhone e niyom bole dey)
-   - sob page e (login, register, dashboard) kaj kore
+   PWA: install TalkFav as an "app" on a phone / computer
+   - starts the service worker (fast loading + offline page)
+   - shows an "Install TalkFav" button (direct on Android/Chrome, instructions on iPhone)
+   - works on every page (login, register, dashboard)
    ===================================================== */
 
 (function () {
@@ -61,7 +61,7 @@
         return false;
     }
 
-    // ---------- niche bhasoman "Install TalkFav" ----------
+    // ---------- floating "Install TalkFav" at the bottom ----------
     let pill = null;
 
     function buildPill() {
@@ -120,7 +120,7 @@
 
     document.addEventListener('DOMContentLoaded', updatePill);
 
-    // dashboard er "My Profile" theke-o install kora jay
+    // can also be installed from "My Profile" in the dashboard
     window.TalkFavPWA = {
         install,
         state,

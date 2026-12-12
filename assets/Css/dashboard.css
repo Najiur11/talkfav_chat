@@ -163,7 +163,7 @@ button.item:hover { background: var(--hover); }
 .send-btn { flex: none; width: 46px; height: 46px; display: grid; place-items: center; border: none; border-radius: 50%; background: var(--send); cursor: pointer; box-shadow: 0 6px 16px rgba(14, 143, 91, .4); transition: transform .15s; }
 .send-btn:hover { transform: scale(1.06); }
 
-/* ---------- laptop: ektu chhoto ---------- */
+/* ---------- laptop: a bit smaller ---------- */
 @media (max-width: 1200px) {
   .app { grid-template-columns: 220px 300px minmax(0, 1fr); }
 }
@@ -192,7 +192,7 @@ button.item:hover { background: var(--hover); }
   .composer { margin: 0 10px 10px; }
 }
 
-/* ---------- nijer logo (day / dark alada) ---------- */
+/* ---------- our own logo (separate for day / dark) ---------- */
 .brand { padding-bottom: 16px; }
 .brand-logo { height: 72px; width: auto; max-width: 170px; object-fit: contain; }
 .logo-dark { display: none; }
@@ -275,7 +275,7 @@ button.item:hover { background: var(--hover); }
 .call-overlay.st-calling .avatar.xl, .call-overlay.st-incoming .avatar.xl { animation: call-pulse 1.6s ease-in-out infinite; }
 @keyframes call-pulse { 0%, 100% { box-shadow: 0 0 0 6px rgba(255, 255, 255, .12); } 50% { box-shadow: 0 0 0 18px rgba(255, 255, 255, .04); } }
 
-/* video call cholar somoy: nam + time upore choto kore */
+/* during a video call: name + time small at the top */
 .call-overlay.is-video.st-active .call-info { position: absolute; top: 18px; left: 18px; align-items: flex-start; text-align: left; padding: 8px 14px; border-radius: 14px; background: rgba(0, 0, 0, .45); }
 .call-overlay.is-video.st-active .call-info .avatar { display: none; }
 .call-overlay.is-video.st-active .call-info h3 { font-size: 16px; }
@@ -315,7 +315,7 @@ button.item:hover { background: var(--hover); }
 .msg.them .msg-more { right: -32px; }
 .msg:hover .msg-more, .msg-more:focus-visible { opacity: 1; }
 
-/* touch screen e ⋮ lukao, chepe dhorle menu khulbe */
+/* hide ⋮ on touch screens, long press opens the menu */
 @media (hover: none) {
   .msg-more { display: none; }
   .msg { -webkit-touch-callout: none; user-select: none; }
@@ -335,7 +335,7 @@ button.item:hover { background: var(--hover); }
 .msg-menu-item:hover { background: var(--hover); }
 .msg-menu-item.danger { color: #ef4444; }
 
-/* unsend kora message */
+/* unsent message */
 .msg.unsent { background: transparent; border: 1px dashed var(--pane-line); box-shadow: none; }
 .msg .unsent-text { font-style: italic; opacity: .7; }
 
@@ -351,14 +351,14 @@ button.item:hover { background: var(--hover); }
 .reply-quote span { display: block; opacity: .8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 320px; }
 [data-theme="dark"] .reply-quote strong { color: #a78bfa; }
 
-/* reply preview e click korle mul message e jholok */
+/* clicking a reply preview makes the original message blink */
 .msg.flash { animation: msg-flash 1.2s ease; }
 @keyframes msg-flash {
   0%, 100% { box-shadow: 0 2px 8px rgba(15, 23, 42, .06); }
   30% { box-shadow: 0 0 0 3px #0E8F5B; }
 }
 
-/* ---------- message likhar upore Reply / Edit bar ---------- */
+/* ---------- Reply / Edit bar above the message box ---------- */
 .compose-bar {
   display: flex; align-items: center; gap: 10px;
   margin: 0 18px 8px; padding: 8px 12px;
@@ -404,7 +404,7 @@ button.item:hover { background: var(--hover); }
 .fwd-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .btn-sm.ghost { background: var(--hover); color: var(--text); }
 
-/* dark mode e --card adha-shocchho, tai menu/popup e pura rong */
+/* --card is semi-transparent in dark mode, so menus/popups use a solid color */
 [data-theme="dark"] .msg-menu, [data-theme="dark"] .fwd-box { background: #0E2F24; }
 
 
@@ -477,7 +477,7 @@ button.item:hover { background: var(--hover); }
 }
 
 
-/* ---------- 3D emoji (chhobi) ---------- */
+/* ---------- 3D emoji (images) ---------- */
 img.emo { width: 1.3em; height: 1.3em; vertical-align: -0.3em; margin: 0 1px; display: inline-block; user-select: none; }
 .emoji-item img.emo { width: 28px; height: 28px; vertical-align: middle; transition: transform .12s; }
 .emoji-item:hover img.emo { transform: scale(1.2); }
@@ -485,7 +485,7 @@ img.emo { width: 1.3em; height: 1.3em; vertical-align: -0.3em; margin: 0 1px; di
 .react-pick img.emo { width: 26px; height: 26px; vertical-align: middle; }
 .react-pill img.emo { width: 16px; height: 16px; vertical-align: -3px; }
 
-/* shudhu emoji pathale boro, bubble chhara */
+/* emoji-only messages are big, without a bubble */
 .msg.emoji-only { background: transparent !important; box-shadow: none !important; padding-left: 4px; padding-right: 4px; }
 .msg.emoji-only .msg-text img.emo { width: 48px; height: 48px; vertical-align: middle; }
 .msg.emoji-only .time { color: var(--text-muted); }
@@ -501,7 +501,7 @@ img.emo { width: 1.3em; height: 1.3em; vertical-align: -0.3em; margin: 0 1px; di
 }
 .tool-btn:hover { background: var(--hover); }
 
-/* bubble er bhitore file */
+/* files inside the bubble */
 .msg.has-att { padding: 6px 6px 6px; }
 .msg.has-att .msg-text { display: block; padding: 6px 8px 0; }
 .msg.has-att .time { padding: 0 8px 2px; }
@@ -687,7 +687,7 @@ img.emo { width: 1.3em; height: 1.3em; vertical-align: -0.3em; margin: 0 1px; di
 .call-btn.on { background: #12B07A; }
 .local-video.screen { transform: none; object-fit: contain; }
 
-/* ছোট উইন্ডো: call চলতে থাকবে, পেছনে chat করা যাবে */
+/* small window: the call keeps going and you can chat behind it */
 .call-overlay.mini {
   inset: auto 16px 16px auto; width: 240px; height: 160px; border-radius: 18px; overflow: hidden;
   box-shadow: 0 16px 40px rgba(0, 0, 0, .45); cursor: pointer;
@@ -734,19 +734,19 @@ img.emo { width: 1.3em; height: 1.3em; vertical-align: -0.3em; margin: 0 1px; di
 .muted-icon { flex: none; font-size: 13px; opacity: .7; }
 .badge.muted { background: var(--text-muted); }
 
-/* message er majhe "Rahim added Karim" */
+/* "Rahim added Karim" in the middle of the messages */
 .sys-msg {
   align-self: center; max-width: 85%; margin: 6px 0; padding: 5px 12px; border-radius: 12px;
   background: var(--hover); color: var(--text-muted); font-size: 12px; text-align: center;
 }
-/* group e onner message er upore nam */
+/* name above other people's messages in groups */
 .sender-label {
   align-self: flex-start; display: flex; align-items: center; gap: 6px; margin: 8px 0 -4px 4px;
   font-size: 12px; font-weight: 700; color: var(--text-muted); cursor: pointer;
 }
 .avatar.tiny { width: 20px; height: 20px; font-size: 10px; }
 
-/* lekhar jayga bondho (shudhu admin message dite pare) */
+/* message box closed (only admins can send messages) */
 .composer.locked { opacity: .65; }
 .composer.locked .tool-btn, .composer.locked .emoji-btn, .composer.locked .send-btn { pointer-events: none; opacity: .4; }
 
@@ -774,7 +774,7 @@ img.emo { width: 1.3em; height: 1.3em; vertical-align: -0.3em; margin: 0 1px; di
 }
 .leave-btn { align-self: center; margin-top: 4px; }
 
-/* Group info / Profile popup er bhitor ⋯ menu jeno popup er UPORE dekhay */
+/* make the ⋯ menu inside Group info / Profile popups appear ABOVE the popup */
 .msg-menu { z-index: 1300; }
 
 
@@ -788,7 +788,7 @@ img.emo { width: 1.3em; height: 1.3em; vertical-align: -0.3em; margin: 0 1px; di
 .older-loader:hover { color: var(--text); }
 .convo-start { align-self: center; margin: 6px 0 12px; font-size: 12px; color: var(--text-muted); }
 
-/* TURN diye call cholle quality badge e " · Relay" */
+/* " · Relay" in the quality badge when the call goes through TURN */
 .call-quality.relay b::after { content: " · Relay"; font-weight: 400; opacity: .8; }
 
 /* My Profile: app install button */
@@ -1001,7 +1001,7 @@ img.emo { width: 1.3em; height: 1.3em; vertical-align: -0.3em; margin: 0 1px; di
 .gif-credit { align-self: flex-end; font-size: 11px; color: var(--text-muted); }
 
 /* =====================================================
-   CHAT WALLPAPER (shudhu message er pichone)
+   CHAT WALLPAPER (only behind the messages)
    ===================================================== */
 [class*="wp-"] #messageContainer { background-attachment: local; }
 #chatSection.wp-sky #messageContainer, .wp-swatch.wp-sky { background: linear-gradient(160deg, #D7F5E4, #bfdbfe 50%, #e0e7ff); }
@@ -1029,7 +1029,7 @@ img.emo { width: 1.3em; height: 1.3em; vertical-align: -0.3em; margin: 0 1px; di
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' fill='none' stroke='%2394a3b8' stroke-width='1.5' opacity='.5'%3E%3Ccircle cx='15' cy='15' r='6'/%3E%3Cpath d='M50 10l6 10h-12z'/%3E%3Crect x='10' y='50' width='12' height='12' rx='3'/%3E%3Cpath d='M48 55c4-6 10-6 14 0'/%3E%3Cpath d='M38 34h6M41 31v6'/%3E%3C/svg%3E");
 }
 #chatSection.wp-photo #messageContainer { background: var(--wp-image) center / cover no-repeat; }
-/* ondhokar wallpaper e tarikh / system lekha porha jay */
+/* keep dates / system text readable on dark wallpapers */
 #chatSection.wp-night .day-chip, #chatSection.wp-ocean .day-chip, #chatSection.wp-forest .day-chip, #chatSection.wp-photo .day-chip,
 #chatSection.wp-night .sys-msg, #chatSection.wp-ocean .sys-msg, #chatSection.wp-forest .sys-msg, #chatSection.wp-photo .sys-msg,
 #chatSection.wp-night .convo-start, #chatSection.wp-ocean .convo-start, #chatSection.wp-forest .convo-start, #chatSection.wp-photo .convo-start {
@@ -1097,9 +1097,9 @@ input[type="datetime-local"].picker-search { color-scheme: light dark; }
 
 
 /* =====================================================================
-   GREEN THEME (Landing / Login er sathe mil) — sob rong ekhane
-   WhatsApp / Telegram er moto shanto, porishkar. Notun logo ashle shudhu
-   --g-1, --g-2, --g-3 bodlao.
+   GREEN THEME (matches Landing / Login) — all colors are here
+   Calm and clean like WhatsApp / Telegram. For a new logo, only change
+   --g-1, --g-2, --g-3.
    ===================================================================== */
 body.dash {
   --g-1: #0E8F5B; --g-2: #12B07A; --g-3: #0D9C94;
@@ -1116,12 +1116,12 @@ body.dash {
   --nav-active: #E3F5EC;
   --nav-active-text: #0B6B44;
   --badge: #12B07A;
-  --me-bg: #D9F7E6;            /* nijer message: halka nikhut sobuj (WhatsApp er moto) */
+  --me-bg: #D9F7E6;            /* your own messages: a light, clean green (like WhatsApp) */
   --me-text: #0B2A1F;
   --them-bg: #FFFFFF;
   --them-text: #10261E;
   --head-bg: #FFFFFF;
-  --send: #0E8F5B;             /* nikhut sobuj, kono gradient na */
+  --send: #0E8F5B;             /* clean green, no gradient */
   --send-hover: #0B7A4D;
   --field: #F3F7F5;
   --online: #22C55E;
@@ -1171,7 +1171,7 @@ body.dash .pane-head h2, body.dash .chat-head-info strong, body.dash .profile-ca
   font-family: var(--font-head); letter-spacing: -0.01em;
 }
 
-/* ---------- panes: shanto, blur chhara ---------- */
+/* ---------- panes: calm, no blur ---------- */
 body.dash .sidebar, body.dash .list-pane { background: var(--pane); -webkit-backdrop-filter: none; backdrop-filter: none; }
 body.dash .chat-pane { background: var(--chat-bg); }
 body.dash .chat-head { background: var(--head-bg); border-bottom: 1px solid var(--pane-line); box-shadow: none; }
@@ -1232,7 +1232,7 @@ body.dash .poll-check, body.dash .mention { color: var(--g-1); }
 body.dash .msg.mentions-me { box-shadow: 0 0 0 2px rgba(18, 176, 122, .55); }
 body.dash .link-card { border-left-color: var(--g-2); }
 
-/* ---------- composer: WhatsApp er moto porishkar ---------- */
+/* ---------- composer: clean, like WhatsApp ---------- */
 body.dash .composer {
   margin: 0; padding: 10px 14px; gap: 6px; border-radius: 0; border: none; border-top: 1px solid var(--pane-line);
   background: var(--head-bg); -webkit-backdrop-filter: none; backdrop-filter: none;
@@ -1257,13 +1257,13 @@ body.dash .send-btn:active { transform: scale(.94); }
 body.dash .send-btn svg { width: 21px; height: 21px; margin-left: 2px; }
 body.dash .send-btn svg path { fill: #fff; }
 
-/* ---------- voice recording (WhatsApp er moto) ---------- */
+/* ---------- voice recording (like WhatsApp) ---------- */
 body.dash .rec-bar { gap: 8px; height: 44px; padding: 0 6px 0 12px; border-radius: 22px; background: var(--field); }
 body.dash .rec-dot { width: 10px; height: 10px; background: #EF4444; box-shadow: 0 0 0 0 rgba(239, 68, 68, .5); animation: rec-pulse 1.4s infinite; }
 @keyframes rec-pulse { 0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, .5); } 70% { box-shadow: 0 0 0 8px rgba(239, 68, 68, 0); } 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); } }
 body.dash .rec-time { font-size: 15px; min-width: 40px; }
 body.dash .rec-label { display: flex; align-items: center; gap: 3px; overflow: hidden; }
-/* chhoto shobdo-tor (waveform) */
+/* small waveform */
 .rec-wave { display: flex; align-items: center; gap: 3px; height: 22px; }
 .rec-wave i { width: 3px; border-radius: 2px; background: var(--g-2); animation: wave 1s ease-in-out infinite; }
 .rec-wave i:nth-child(odd) { animation-delay: .2s; }
@@ -1276,7 +1276,7 @@ body.dash .rec-send:hover { background: var(--send-hover); }
 body.dash .rec-send svg { width: 21px; height: 21px; margin-left: 2px; }
 @media (prefers-reduced-motion: reduce) { .rec-wave i, body.dash .rec-dot { animation: none; } }
 
-/* ---------- popup gulo (emoji, gif, mention) ---------- */
+/* ---------- popups (emoji, gif, mention) ---------- */
 [data-theme="dark"] body.dash .emoji-panel, [data-theme="dark"] body.dash .gif-panel, [data-theme="dark"] body.dash .mention-box { background: var(--card); }
 body.dash .emoji-tabs .chip.active, body.dash .filter-chips .chip.active { background: var(--g-1); color: #fff; border-color: transparent; }
 
@@ -1288,7 +1288,7 @@ body.dash .emoji-tabs .chip.active, body.dash .filter-chips .chip.active { backg
 
 
 /* =====================================================
-   SETTINGS + porishkar PROFILE
+   SETTINGS + clean PROFILE
    ===================================================== */
 .profile-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 18px; }
 .btn-soft {
@@ -1341,14 +1341,14 @@ body.dash .cover-btn svg { width: 16px; height: 16px; }
 .set-about small { color: var(--text-muted); }
 body.dash .switch:checked { background: var(--g-2); }
 
-/* lekhar size (Settings > Chats) */
+/* text size (Settings > Chats) */
 body.dash.text-s .msg, body.dash.text-s .text-preview .msg { font-size: 14px; }
 body.dash.text-m .msg, body.dash.text-m .text-preview .msg { font-size: 15.5px; }
 body.dash.text-l .msg, body.dash.text-l .text-preview .msg { font-size: 17.5px; }
 
 
 /* =====================================================
-   MENU, POPUP, TOAST, CALL SCREEN (sobuj + line-icon)
+   MENU, POPUP, TOAST, CALL SCREEN (green + line icons)
    ===================================================== */
 body.dash .msg-menu { background: var(--card); border: 1px solid var(--card-border); border-radius: 14px; box-shadow: var(--shadow); padding: 6px; min-width: 210px; }
 body.dash .msg-menu-item { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-radius: 9px; font-size: 14.5px; color: var(--text); }
@@ -1384,7 +1384,7 @@ body.dash .toast { background: var(--card); color: var(--text); border: 1px soli
 body.dash .admin-stat b { color: var(--g-1); font-family: var(--font-head); }
 [data-theme="dark"] body.dash .admin-stat b { color: #6EE7B7; }
 
-/* kol er screen: gaarho sobuj */
+/* call screen: dark green */
 .call-overlay {
   background: radial-gradient(700px 500px at 20% 90%, rgba(13, 156, 148, .35), transparent 70%),
               radial-gradient(700px 500px at 90% 10%, rgba(18, 176, 122, .35), transparent 70%),
@@ -1428,7 +1428,7 @@ body.dash .session-icon svg { width: 21px; height: 21px; }
 
 
 /* =====================================================
-   DHAP 2: lekhar ghor (onek line), unread dag, jump, bachai, draft
+   STEP 2: message box (multi-line), unread marker, jump, select, draft
    ===================================================== */
 body.dash .composer { align-items: flex-end; }
 body.dash .composer textarea {
@@ -1483,7 +1483,7 @@ body.dash .msg { position: relative; }
 [data-theme="dark"] .draft-line b { color: #F87171; }
 .select-mode .msg-more { display: none !important; }
 
-/* lukano tool button (poll shudhu group e, GIF key thakle) jeno sotti lukano thake */
+/* make sure hidden tool buttons (poll only in groups, GIF only with a key) really stay hidden */
 body.dash .composer .tool-btn[hidden], body.dash .composer .emoji-btn[hidden] { display: none !important; }
 
 
@@ -1534,7 +1534,7 @@ body.dash .composer .tool-btn[hidden], body.dash .composer .emoji-btn[hidden] { 
 .demo-banner .demo-x svg { width: 16px; height: 16px; }
 
 
-/* phone: niche shudhu menu (logo/theme button upore) */
+/* phone: only the menu at the bottom (logo/theme button at the top) */
 body.dash #theme-toggle {
   width: 38px; height: 38px; flex: none; display: grid; place-items: center; border-radius: 50%;
   background: var(--hover); border: 1px solid var(--pane-line); color: var(--text-muted); cursor: pointer;
@@ -1551,7 +1551,7 @@ body.dash #theme-toggle:hover { color: var(--g-1); }
 @media (max-width: 900px) { body.dash .app.chat-open .sidebar { display: none; } }
 
 
-/* swipe to reply: pichhone ↩ chinho */
+/* swipe to reply: the ↩ sign behind */
 .swipe-hint {
   position: absolute; left: -44px; top: 50%; transform: translateY(-50%) scale(.6); width: 32px; height: 32px; border-radius: 50%;
   display: grid; place-items: center; opacity: 0; pointer-events: none; background: var(--pane); color: var(--text-muted);

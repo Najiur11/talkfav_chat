@@ -92,7 +92,7 @@
   backdrop-filter: var(--card-blur);
 }
 
-/* phone / small screen: brand upore, form niche */
+/* phone / small screen: brand on top, form below */
 @media (max-width: 900px) {
   .register-container { grid-template-columns: 1fr; gap: 24px; padding: 70px 20px 30px; }
   .brand-panel { text-align: center; }
@@ -182,13 +182,13 @@
 .social-btn { width: 76px; height: 42px; }
 .login-redirect { margin-top: 12px; }
 
-/* ---------- Left side: laptop-e fit korar jonno ---------- */
+/* ---------- Left side: fitting on laptops ---------- */
 .brand-logo { max-width: 340px; margin-bottom: 14px; }
 .brand-panel h1 { font-size: clamp(30px, 3.4vw, 54px); margin-bottom: 12px; }
 .brand-sub { font-size: 18px; margin-bottom: 22px; }
 .chip { padding: 10px 16px; }
 
-/* khub chhoto height-er screen */
+/* screens with a very small height */
 @media (max-height: 760px) {
   .brand-logo { max-width: 260px; }
   .brand-sub { margin-bottom: 16px; }

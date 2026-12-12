@@ -1,14 +1,14 @@
 /* =====================================================
    Google Login (login + register page)
-   - amader nijer design er Google button (Facebook / Telegram er moto) thake
-   - click korle Google er popup -> Google "access token" dey
-   - server Google ke diye jachai kore -> amader login token
+   - our own design for the Google button (like Facebook / Telegram)
+   - clicking opens Google's popup -> Google gives an "access token"
+   - the server verifies it with Google -> our login token
    ===================================================== */
 (function () {
     const gBtn = document.querySelector('.social-btn[aria-label="Google"]');
     if (!gBtn) return;
 
-    // Facebook / Telegram ekhono chalu na
+    // Facebook / Telegram are not available yet
     document.querySelectorAll('.social-btn[aria-label="Facebook"], .social-btn[aria-label="Telegram"]').forEach(b => {
         b.addEventListener('click', () => alert(b.getAttribute('aria-label') + ' login is coming soon. Please use Google or email.'));
     });
@@ -44,11 +44,11 @@
         if (busy) return;
         busy = true;
         gBtn.classList.add('loading');
-        tokenClient.requestAccessToken();                 // Google er popup khule
+        tokenClient.requestAccessToken();                 // open Google's popup
     });
 
     fetch('/api/config').then(r => r.json()).then(cfg => {
-        if (!cfg || !cfg.googleClientId) return;          // server e Google setup nai
+        if (!cfg || !cfg.googleClientId) return;          // Google is not set up on the server
         const s = document.createElement('script');
         s.src = 'https://accounts.google.com/gsi/client';
         s.async = true;
@@ -57,12 +57,12 @@
             if (!window.google || !google.accounts || !google.accounts.oauth2) return;
             tokenClient = google.accounts.oauth2.initTokenClient({
                 client_id: cfg.googleClientId,
-                scope: 'openid email profile',            // shudhu nam, email, chhobi
+                scope: 'openid email profile',            // only name, email and photo
                 callback: (resp) => {
                     if (resp && resp.access_token) finishLogin(resp.access_token);
                     else { busy = false; gBtn.classList.remove('loading'); }
                 },
-                error_callback: () => { busy = false; gBtn.classList.remove('loading'); }   // popup bondho korle
+                error_callback: () => { busy = false; gBtn.classList.remove('loading'); }   // popup closed
             });
         };
         document.head.appendChild(s);

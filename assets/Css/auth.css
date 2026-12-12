@@ -1,6 +1,6 @@
 /* =====================================================
-   TalkFav — Login + Register (eki design, glassy green)
-   Rong gulo landing.css er sathe mil. Logo bodlale --emerald, --emerald-2, --teal bodlao.
+   TalkFav — Login + Register (same design, glassy green)
+   Colors match landing.css. To change the logo colors, change --emerald, --emerald-2, --teal.
    ===================================================== */
 @property --spin { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
 
@@ -32,10 +32,10 @@
   --display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
   --body: "DM Sans", "Segoe UI", system-ui, sans-serif;
 
-  /* ===== LOGO ER SIZE: ei duita songkha bodlalei baame logo boro / choto hobe ===== */
-  --logo-size: 84px;        /* logo er chihno (chat bubble) */
-  --logo-text: 54px;        /* "TalkFav" lekha */
-  /* ===== boro shironam (shubhechha + Welcome Back) er size ===== */
+  /* ===== LOGO SIZE: change these two numbers to make the logo on the left bigger / smaller ===== */
+  --logo-size: 84px;        /* the logo mark (chat bubble) */
+  --logo-text: 54px;        /* the "TalkFav" text */
+  /* ===== size of the big headings (greeting + Welcome Back) ===== */
   --title-size: clamp(38px, 4.6vw, 64px);
 }
 [data-theme="dark"] {
@@ -72,7 +72,7 @@ a:hover { text-decoration: underline; }
 :focus-visible { outline: 3px solid var(--emerald-2); outline-offset: 3px; border-radius: 10px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-/* ---------- pichoner alo + pata (landing er moto) ---------- */
+/* ---------- background lights + leaves (like the landing page) ---------- */
 .bg { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
 .glow { position: absolute; border-radius: 50%; filter: blur(80px); opacity: .55; will-change: transform; }
 .glow-a { width: 520px; height: 520px; left: -160px; top: -140px; background: var(--glow-a); animation: drift-a 26s ease-in-out infinite alternate; }
@@ -86,7 +86,7 @@ a:hover { text-decoration: underline; }
 .leaf-4 { width: 140px; height: 220px; right: 22%; bottom: -70px; transform: rotate(10deg); opacity: calc(var(--leaf-op) * .7); animation-duration: 14s; }
 @keyframes sway { from { rotate: -3deg; } to { rotate: 3deg; } }
 
-/* ---------- upore: home e ferot + theme button ---------- */
+/* ---------- top: back to home + theme button ---------- */
 .topbar { position: fixed; inset: 16px 20px auto; z-index: 10; display: flex; justify-content: space-between; align-items: center; pointer-events: none; }
 .topbar > * { pointer-events: auto; }
 .back-link {
@@ -102,20 +102,20 @@ a:hover { text-decoration: underline; }
 }
 .theme-btn svg { width: 20px; height: 20px; }
 
-/* ---------- page layout: baame brand, daane card ---------- */
+/* ---------- page layout: brand on the left, card on the right ---------- */
 .auth-page {
   min-height: 100vh; width: min(1160px, 90vw); margin: 0 auto; padding: 84px 0 40px;
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(380px, 460px); gap: clamp(32px, 5vw, 80px);
   align-items: center; justify-content: center;
 }
-/* register er card ektu chowra (Country + Phone pashapashi) */
+/* the register card is a bit wider (Country + Phone side by side) */
 .auth-page:has(.auth-card.wide) { grid-template-columns: minmax(0, 1fr) minmax(400px, 540px); }
 .brand-panel { max-width: 560px; }
 .brand { display: inline-flex; align-items: center; gap: 16px; font: 800 var(--logo-text)/1 var(--display); letter-spacing: -0.03em; color: var(--forest); text-decoration: none; }
 .brand:hover { text-decoration: none; }
-/* LOGO: notun logo ashle ei svg bodlao (logo/talkfav-logo.svg) */
+/* LOGO: replace this svg when there is a new logo (logo/talkfav-logo.svg) */
 .brand svg { width: var(--logo-size); height: var(--logo-size); filter: drop-shadow(0 6px 18px rgba(18, 176, 122, .5)); }
-/* shubhechha: Welcome Back er moto eki font, eki size */
+/* greeting: same font and size as Welcome Back */
 .brand-panel .greet { display: block; margin: 14px 0 0; text-align: left; font: 800 var(--title-size)/1.02 var(--display); letter-spacing: -0.04em; color: var(--forest); }
 .brand-panel h1 { margin: 2px 0 0; font: 800 var(--title-size)/1.02 var(--display); letter-spacing: -0.04em; color: var(--forest); }
 .gradient-text { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
@@ -139,19 +139,19 @@ a:hover { text-decoration: underline; }
   .brand { font-size: 36px; }
   .brand svg { width: 56px; height: 56px; }
   .brand-panel .greet { text-align: center; margin-top: 18px; font-size: clamp(30px, 8vw, 40px); }
-  .auth-card { margin-top: 46px; }          /* uporer gol avatar jate lekhar upore na pore */
+  .auth-card { margin-top: 46px; }          /* so the round avatar on top does not overlap the text */
 }
 @media (max-width: 480px) { .back-link span { display: none; } .back-link { width: 42px; padding: 0; justify-content: center; } }
 
 /* =====================================================
-   CARD: kach + kinaray ghurnto alo
+   CARD: glass + light running around the edge
    ===================================================== */
 .auth-card {
   position: relative; border-radius: 30px; padding: 30px clamp(22px, 3.5vw, 36px) 26px;
   background: var(--card); border: 1px solid var(--card-line); box-shadow: var(--shadow);
   backdrop-filter: blur(20px) saturate(140%); -webkit-backdrop-filter: blur(20px) saturate(140%);
 }
-/* ghurnto alor rekha (kinara borabor dhire ghore) */
+/* the running light line (slowly circles along the edge) */
 .auth-card::before {
   content: ""; position: absolute; inset: -1.5px; border-radius: inherit; padding: 1.5px; pointer-events: none;
   background: conic-gradient(from var(--spin), transparent 0deg, transparent 230deg, rgba(110, 231, 183, .9) 290deg, #12B07A 320deg, rgba(13, 156, 148, .9) 340deg, transparent 360deg);
@@ -159,7 +159,7 @@ a:hover { text-decoration: underline; }
   mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask-composite: exclude;
   animation: spin-border 9s linear infinite;
 }
-/* card er chaarpashe noram alo */
+/* soft light around the card */
 .auth-card::after {
   content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
   box-shadow: 0 0 60px -10px rgba(18, 176, 122, .35);
@@ -168,7 +168,7 @@ a:hover { text-decoration: underline; }
 [data-theme="light"] .auth-card::after { box-shadow: 0 0 60px -14px rgba(18, 176, 122, .28); }
 @keyframes spin-border { to { --spin: 360deg; } }
 
-/* uporer gol avatar (ager moto) */
+/* the round avatar on top (as before) */
 .avatar-ring {
   width: 84px; height: 84px; margin: -76px auto 14px; border-radius: 50%; padding: 3px; background: var(--grad);
   box-shadow: 0 12px 30px -10px rgba(18, 176, 122, .7);
@@ -189,14 +189,14 @@ a:hover { text-decoration: underline; }
 .not-you button { border: none; background: none; padding: 0; color: var(--emerald); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; }
 [data-theme="dark"] .not-you button { color: #6EE7B7; }
 
-/* sadharon bhul / safolyo barta */
+/* general error / success message */
 .form-alert { margin: 0 0 16px; padding: 11px 14px; border-radius: 14px; font-size: 14px; display: flex; gap: 8px; align-items: flex-start; }
 .form-alert.error { background: rgba(220, 38, 38, .1); color: var(--danger); border: 1px solid rgba(220, 38, 38, .25); }
 .form-alert.ok { background: rgba(18, 176, 122, .12); color: var(--emerald); border: 1px solid rgba(18, 176, 122, .3); }
 [data-theme="dark"] .form-alert.ok { color: #6EE7B7; }
 
 /* =====================================================
-   INPUT: bhasoman label
+   INPUT: floating label
    ===================================================== */
 .input-group { margin-bottom: 12px; }
 .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -218,7 +218,7 @@ a:hover { text-decoration: underline; }
 .field input:not(:placeholder-shown) + .float-label { top: 17px; font-size: 12px; font-weight: 600; color: var(--emerald); }
 [data-theme="dark"] .field input:focus + .float-label,
 [data-theme="dark"] .field input:not(:placeholder-shown) + .float-label { color: #6EE7B7; }
-/* browser er autofill e label upore thake */
+/* the label stays up with browser autofill */
 .field input:-webkit-autofill + .float-label { top: 17px; font-size: 12px; }
 .field input:-webkit-autofill { -webkit-text-fill-color: var(--text); box-shadow: 0 0 0 1000px var(--field) inset; transition: background-color 9999s; }
 
@@ -226,7 +226,7 @@ a:hover { text-decoration: underline; }
 .field.invalid .float-label, .field.invalid .field-icon { color: var(--danger) !important; }
 .field-error { display: block; margin: 6px 4px 0; font-size: 13px; color: var(--danger); min-height: 0; }
 
-/* chokh (password dekha / lukano) */
+/* eye (show / hide password) */
 .eye-btn {
   position: absolute; right: 8px; top: 50%; transform: translateY(-50%); width: 38px; height: 38px; border-radius: 12px;
   display: grid; place-items: center; border: none; background: none; color: var(--text-soft); cursor: pointer;
@@ -237,7 +237,7 @@ a:hover { text-decoration: underline; }
 [data-theme="dark"] .caps-hint { color: #FBBF24; }
 .caps-hint svg { width: 15px; height: 15px; }
 
-/* password er shokti (register) */
+/* password strength (register) */
 .strength { display: flex; align-items: center; gap: 10px; margin: 8px 4px 0; font-size: 12.5px; color: var(--text-soft); }
 .strength .bars { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
 .strength .bars i { height: 5px; border-radius: 3px; background: var(--line); transition: background .3s; }
@@ -281,7 +281,7 @@ a:hover { text-decoration: underline; }
 @keyframes rot { to { transform: rotate(1turn); } }
 @keyframes draw { to { stroke-dashoffset: 0; } }
 
-/* bhul hole card ta dole */
+/* the card shakes on an error */
 .shake { animation: shake .5s cubic-bezier(.36, .07, .19, .97); }
 @keyframes shake { 10%, 90% { transform: translateX(-2px); } 20%, 80% { transform: translateX(4px); } 30%, 50%, 70% { transform: translateX(-8px); } 40%, 60% { transform: translateX(8px); } }
 
@@ -298,7 +298,7 @@ a:hover { text-decoration: underline; }
 .signup-text { margin: 18px 0 0; text-align: center; font-size: 14.5px; color: var(--text-soft); }
 .signup-text a { margin-left: 6px; }
 
-/* register safolyo */
+/* register success */
 .success-panel { text-align: center; padding: 10px 0 4px; }
 .auth-card.done .avatar-ring { display: none; }
 .success-panel .big-check { width: 76px; height: 76px; margin: 6px auto 16px; border-radius: 50%; background: var(--grad); display: grid; place-items: center; box-shadow: 0 14px 30px -10px rgba(18, 176, 122, .8); }
@@ -307,7 +307,7 @@ a:hover { text-decoration: underline; }
 .success-panel p { color: var(--text-soft); margin: 10px 0 22px; }
 .success-panel .btn-submit { text-decoration: none; }
 
-/* durbol phone e halka blur */
+/* lighter blur on weak phones */
 @media (max-width: 640px) {
   .auth-card, .chip, .back-link, .theme-btn { backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
   .glow { filter: blur(60px); }
@@ -320,7 +320,7 @@ a:hover { text-decoration: underline; }
   .btn-submit:hover::after { transition: none; }
 }
 
-/* kom uchu screen (laptop): card aro chapa, jate pura form screen e dhore */
+/* short screens (laptops): a tighter card so the whole form fits on screen */
 @media (max-height: 820px) and (min-width: 921px) {
   .auth-page { padding: 64px 0 20px; }
   .avatar-ring { width: 72px; height: 72px; margin-top: -64px; margin-bottom: 10px; }
@@ -338,7 +338,7 @@ a:hover { text-decoration: underline; }
   .brand { font-size: calc(var(--logo-text) * .8); }
 }
 
-/* khub kom uchu screen: chhoto lekha (form-sub) lukiye aro jayga */
+/* very short screens: hide the small text (form-sub) for more room */
 @media (max-height: 740px) and (min-width: 921px) {
   .auth-card.wide .form-sub { display: none; }
   .auth-card.wide h2 { margin-bottom: 12px; }

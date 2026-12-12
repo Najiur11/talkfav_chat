@@ -1,18 +1,18 @@
 /* =====================================================
    Audio / Video call (WebRTC)
-   - call ধরা/কাটার সংকেত (signaling) যায় Socket.IO দিয়ে
-   - audio/video নিজে যায় ব্রাউজার থেকে ব্রাউজারে (server দিয়ে না)
-   - dashboard.js এর আগে load হয়; dashboard.js এর socket/friends/currentUser ব্যবহার করে
-   - নতুন: Speaker, Screen Share, Call History, Missed Calls, Quality, Reconnect,
-           Picture-in-Picture / ছোট উইন্ডো, অন্য পেজে থাকলেও Notification
+   - picking up / hanging up signals (signaling) go through Socket.IO
+   - the audio/video itself goes browser to browser (not through the server)
+   - loads before dashboard.js; uses dashboard.js's socket/friends/currentUser
+   - also: Speaker, Screen Share, Call History, Missed Calls, Quality, Reconnect,
+           Picture-in-Picture / small window, Notification even on other pages
    ===================================================== */
 
-// STUN/TURN: server theke ane (Cloudflare TURN thakle mobile data teo call jure)
+// STUN/TURN: fetched from the server (with TURN, calls also connect over mobile data)
 const FALLBACK_ICE = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
 let iceCache = { servers: null, turn: false, at: 0 };
 
 async function getIceServers() {
-    // credential 6 ghonta valid; 1 ghonta por por notun ani
+    // credentials are valid for 6 hours; fetch new ones every hour
     if (iceCache.servers && Date.now() - iceCache.at < 60 * 60 * 1000) return iceCache.servers;
     try {
         const data = await request('/api/ice-servers');
@@ -24,9 +24,9 @@ async function getIceServers() {
     return FALLBACK_ICE;
 }
 const RING_TIMEOUT_MS = 40000;
-const RECONNECT_GIVE_UP_MS = 20000;          // eto khon reconnect na hole call shesh
+const RECONNECT_GIVE_UP_MS = 20000;          // end the call if it does not reconnect within this time
 
-// callState = null (call নেই) অথবা:
+// callState = null (no call) or:
 // { state: 'calling' | 'incoming' | 'connecting' | 'active', peerId, peerName, video, isCaller,
 //   pc, localStream, screenTrack, pendingCandidates, ringTimer, tickTimer, lostTimer,
 //   qualityTimer, reconnecting, startedAt }
@@ -39,7 +39,7 @@ let missedCalls = 0;
 const callEl = (id) => document.getElementById(id);
 const isMobileDevice = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
-// ---------- ছোট helper ----------
+// ---------- small helpers ----------
 function callSupported() {
     return typeof RTCPeerConnection === 'function' && navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
 }
@@ -56,7 +56,7 @@ function friendById(id) {
     return friends.find(f => f.id === id) || { id: id, name: 'Unknown', avatar: null };
 }
 
-// ---------- start: dashboard.js এর init() থেকে ডাকা হয় ----------
+// ---------- start: called from init() in dashboard.js ----------
 function setupCallUI() {
     const audioBtn = callEl('audioCallBtn');
     const videoBtn = callEl('videoCallBtn');
@@ -74,7 +74,7 @@ function setupCallUI() {
     if (callEl('callPipBtn')) callEl('callPipBtn').addEventListener('click', (e) => { e.stopPropagation(); togglePip(); });
     if (callEl('callMinBtn')) callEl('callMinBtn').addEventListener('click', (e) => { e.stopPropagation(); setMini(true); });
 
-    // chhoto window e click korle abar boro
+    // clicking the small window makes it big again
     callEl('callOverlay').addEventListener('click', () => {
         if (callEl('callOverlay').classList.contains('mini')) setMini(false);
     });
@@ -83,35 +83,35 @@ function setupCallUI() {
     loadCallHistory();
 }
 
-// ---------- socket event: dashboard.js এর connectSocket() থেকে ডাকা হয় ----------
+// ---------- socket events: called from connectSocket() in dashboard.js ----------
 function initCalls() {
     socket.on('call:incoming', onIncoming);
     socket.on('call:accepted', onAccepted);
     socket.on('call:signal', onSignal);
     socket.on('call:ended', onEnded);
     socket.on('call:unavailable', onUnavailable);
-    socket.on('call:handled', () => {                  // onno tab e dhora hoyeche
+    socket.on('call:handled', () => {                  // picked up in another tab
         if (callState && callState.state === 'incoming') cleanupCall();
     });
     socket.on('calls:changed', loadCallHistory);
     socket.on('call:missed', onMissed);
-    // socket abar jure gele (internet firlo) cholti call ta reconnect er cheshta
+    // when the socket reconnects (internet is back), try to reconnect the ongoing call
     socket.on('connect', () => { if (callState && callState.state === 'active') restartIce(); });
 }
 
-// ---------- call করা ----------
+// ---------- making a call ----------
 async function startCall(friend, video) {
-    if (callState || !friend || friend.isGroup) return;     // group e call nai
+    if (callState || !friend || friend.isGroup) return;     // no calls in groups
     if (!socket || !socketUp) { alert('Realtime connection is not ready yet. Please wait a moment and try again.'); return; }
     if (!callSupported()) {
         alert('Calls need a secure page. Open the site with https:// or http://localhost:3000.');
         return;
     }
 
-    getIceServers();                                  // age theke ene rakhi (call dhorle deri hobe na)
+    getIceServers();                                  // fetch in advance (so picking up a call is not slow)
     const stream = await getMedia(video);
     if (!stream) return;
-    if (callState) { stream.getTracks().forEach(t => t.stop()); return; }   // media newar somoy onno call chole elo
+    if (callState) { stream.getTracks().forEach(t => t.stop()); return; }   // another call came in while getting the media
 
     callState = newCall('calling', friend.id, friend.name, video, stream, true);
     showCallUI(friend);
@@ -129,13 +129,13 @@ function onUnavailable(d) {
     showToast('Call', msg, null);
 }
 
-// ---------- call আসা ----------
+// ---------- incoming call ----------
 function onIncoming(d) {
-    if (callState) return;      // server আগেই busy ধরে, তবু safety
+    if (callState) return;      // the server already checks busy, this is just for safety
     const friend = friendById(d.from);
 
     callState = newCall('incoming', d.from, friend.name, !!d.video, null, false);
-    getIceServers();                                  // dhorar age-i TURN credential ready
+    getIceServers();                                  // TURN credentials ready before picking up
     showCallUI(friend);
     setMini(false);
     setStatus(d.video ? 'Incoming video call...' : 'Incoming audio call...');
@@ -143,7 +143,7 @@ function onIncoming(d) {
     flashTitle('📞 ' + friend.name + ' is calling');
     try { if (navigator.vibrate) navigator.vibrate([500, 300, 500, 300, 500]); } catch (e) {}
 
-    // অন্য tab / minimize থাকলে browser notification
+    // browser notification when in another tab / minimized
     try {
         if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
             const n = new Notification(friend.name, {
@@ -162,11 +162,11 @@ async function acceptCall() {
     const wantVideo = callState.video;
     stopRing();
     const stream = await getMedia(wantVideo);
-    if (!callState || callState.state !== 'incoming') {      // media নেওয়ার সময় call কেটে গেছে
+    if (!callState || callState.state !== 'incoming') {      // the call ended while getting the media
         if (stream) stream.getTracks().forEach(t => t.stop());
         return;
     }
-    if (!stream) { endCall(true); return; }                  // permission না দিলে reject
+    if (!stream) { endCall(true); return; }                  // reject if permission is denied
 
     callState.localStream = stream;
     callState.state = 'connecting';
@@ -178,7 +178,7 @@ async function acceptCall() {
     socket.emit('call:accept', {});
 }
 
-// caller: অপর পাশ ধরেছে -> offer পাঠাও
+// caller: the other side picked up -> send the offer
 async function onAccepted() {
     if (!callState || callState.state !== 'calling') return;
     clearTimeout(callState.ringTimer);
@@ -228,7 +228,7 @@ function createPeer() {
     };
 }
 
-// ---------- Reconnect: internet bichchhinno hole ----------
+// ---------- Reconnect: when the internet drops ----------
 function startReconnect(now) {
     if (!callState || callState.state !== 'active') {
         if (callState && now) endCall(true, false, 'Connection failed');
@@ -240,11 +240,11 @@ function startReconnect(now) {
         clearTimeout(callState.lostTimer);
         callState.lostTimer = setTimeout(() => endCall(true, false, 'Connection lost'), RECONNECT_GIVE_UP_MS);
     }
-    // "disconnected" onek somoy nijei thik hoy, tai 2 sec opekkha; "failed" hole sathe sathe
+    // "disconnected" often fixes itself, so wait 2 sec; "failed" acts immediately
     setTimeout(() => { if (callState && callState.reconnecting) restartIce(); }, now ? 0 : 2000);
 }
 
-// ICE restart: notun network rasta khuje ber kora. Shudhu caller offer pathay (dui pash theke eksathe na)
+// ICE restart: find a new network path. Only the caller sends the offer (not both sides at once)
 async function restartIce() {
     if (!callState || !callState.pc || !callState.isCaller) return;
     try {
@@ -272,7 +272,7 @@ async function onSignal(msg) {
             await flushCandidates();
         } else if (data.candidate) {
             if (pc.remoteDescription) await pc.addIceCandidate(data.candidate);
-            else callState.pendingCandidates.push(data.candidate);      // remote description আসার আগে এলে জমিয়ে রাখো
+            else callState.pendingCandidates.push(data.candidate);      // if it arrives before the remote description, keep it for later
         }
     } catch (err) { console.error('signal error', err); }
 }
@@ -286,8 +286,8 @@ function sendSignal(data) {
     if (socket) socket.emit('call:signal', { to: callState && callState.peerId, data });
 }
 
-// ---------- call শেষ ----------
-// emit = অপর পাশকে জানাবে কি না, silent = page বন্ধ হওয়ার সময় (UI ছোঁবে না)
+// ---------- ending a call ----------
+// emit = whether to tell the other side, silent = while the page is closing (do not touch the UI)
 function endCall(emit, silent, message) {
     if (!callState) return;
     const st = callState.state;
@@ -355,7 +355,7 @@ function toggleCam() {
     callEl('callCamBtn').classList.toggle('off', !track.enabled);
 }
 
-// Speaker: opor pasher awaj bondho/chalu (mobile browser earpiece/loudspeaker bodlate dey na)
+// Speaker: turn the other side's audio off/on (mobile browsers do not allow switching earpiece/loudspeaker)
 function toggleSpeaker() {
     if (!callState) return;
     const rv = callEl('remoteVideo');
@@ -364,7 +364,7 @@ function toggleSpeaker() {
     callEl('callSpeakerBtn').title = rv.muted ? 'Speaker off (tap to turn on)' : 'Speaker on';
 }
 
-// ---------- Screen Sharing (computer browser e, video call er moddhe) ----------
+// ---------- Screen Sharing (in computer browsers, during a video call) ----------
 async function toggleScreen() {
     if (!callState || callState.state !== 'active' || !callState.pc) return;
     if (callState.screenTrack) { stopScreen(); return; }
@@ -373,15 +373,15 @@ async function toggleScreen() {
     let display;
     try {
         display = await navigator.mediaDevices.getDisplayMedia({ video: true });
-    } catch (e) { return; }                           // user batil korechhe
+    } catch (e) { return; }                           // the user cancelled
     if (!callState) { display.getTracks().forEach(t => t.stop()); return; }
 
     const track = display.getVideoTracks()[0];
     const sender = callState.pc.getSenders().find(s => s.track && s.track.kind === 'video');
     if (!sender) { track.stop(); return; }
-    await sender.replaceTrack(track);                 // camera r jaygay screen pathao (notun connection lage na)
+    await sender.replaceTrack(track);                 // send the screen instead of the camera (no new connection needed)
     callState.screenTrack = track;
-    track.onended = stopScreen;                       // browser er "Stop sharing" button
+    track.onended = stopScreen;                       // the browser's "Stop sharing" button
     const lv = callEl('localVideo');
     lv.srcObject = display;
     lv.classList.add('screen');
@@ -401,18 +401,18 @@ async function stopScreen() {
     callEl('callScreenBtn').classList.remove('on');
 }
 
-// ---------- Picture-in-Picture / chhoto window ----------
+// ---------- Picture-in-Picture / small window ----------
 async function togglePip() {
     if (!callState) return;
     const rv = callEl('remoteVideo');
     if (canNativePip() && callState.video && rv.srcObject) {
         try {
             if (document.pictureInPictureElement) await document.exitPictureInPicture();
-            else await rv.requestPictureInPicture();          // browser er nijer bhasoman window
+            else await rv.requestPictureInPicture();          // the browser's own floating window
             return;
         } catch (e) { console.error(e); }
     }
-    setMini(true);                                            // na parle app er bhitor chhoto window
+    setMini(true);                                            // if that fails, a small window inside the app
 }
 
 function setMini(on) {
@@ -503,7 +503,7 @@ function markActive() {
 }
 
 // ---------- Call Quality Indicator ----------
-// RTT (signal jete-ashte koto ms) ar packet loss (koto data hariye gelo) dekhe Good / Fair / Poor
+// Good / Fair / Poor from RTT (round-trip time in ms) and packet loss (how much data was lost)
 async function checkQuality() {
     if (!callState || !callState.pc) return;
     let stats;
@@ -516,7 +516,7 @@ async function checkQuality() {
         }
         if (r.type === 'inbound-rtp') { lost += r.packetsLost || 0; recv += r.packetsReceived || 0; }
     });
-    // call sorasori (Direct) jachhe na TURN diye (Relay)
+    // whether the call goes directly (Direct) or through TURN (Relay)
     let route = '';
     if (pairLocal && stats.get) {
         const lc = stats.get(pairLocal);
@@ -541,7 +541,7 @@ async function checkQuality() {
     q.classList.toggle('relay', route === 'Relay (TURN)');
 }
 
-// ---------- ringtone (WebAudio, কোনো ফাইল লাগে না) ----------
+// ---------- ringtone (WebAudio, no file needed) ----------
 function ringTone(freq, start, dur, vol) {
     try {
         audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
@@ -558,7 +558,7 @@ function ringTone(freq, start, dur, vol) {
     } catch (e) {}
 }
 
-// Incoming Call Sound: mobile phone er moto dui-surer ring
+// Incoming Call Sound: a two-tone ring like a mobile phone
 function startRing(kind) {
     stopRing();
     const play = () => {
@@ -580,7 +580,7 @@ function stopRing() {
     ringInterval = null;
 }
 
-// tab er nam e jholok (onno tab e thakleo chokhe porbe)
+// blink the tab title (noticeable even from another tab)
 function flashTitle(text) {
     stopTitleFlash();
     const original = document.title;
@@ -592,7 +592,7 @@ function flashTitle(text) {
 function stopTitleFlash() {
     if (!titleFlashTimer) return;
     clearInterval(titleFlashTimer);
-    if (typeof updateBadges === 'function') updateBadges();       // asol title ferot
+    if (typeof updateBadges === 'function') updateBadges();       // restore the real title
     titleFlashTimer = null;
 }
 
@@ -647,7 +647,7 @@ function callWhenText(ts) {
     return dayLabel(d) + ', ' + fmtTime(d);
 }
 
-// dashboard.js er renderPane() theke
+// from renderPane() in dashboard.js
 function renderCallHistory(body) {
     if (missedCalls) markCallsSeen();
     if (!callHistory.length) {
@@ -674,7 +674,7 @@ function renderCallHistory(body) {
         info.appendChild(el('small', 'call-when', callWhenText(c.started_at)));
         item.appendChild(info);
 
-        // abar call (shudhu friend hole)
+        // call again (only if still friends)
         const friend = friends.find(f => f.id === c.peer_id);
         if (friend) {
             const a = iconBtn('icon-btn call-back', 'call', 'Audio call');

@@ -1,4 +1,4 @@
-// Remember me: tik na diye login korle, browser bondho kore abar khulle logout
+// Remember me: if you log in without ticking it, closing and reopening the browser logs you out
 (function () {
     try {
         if (localStorage.getItem('tf_temp') === '1' && !/(^|;\s*)tf_alive=1/.test(document.cookie)) {
@@ -9,7 +9,7 @@
 })();
 
 // =====================================================
-// ICON: shob jaygay eki dhoroner line-icon (WhatsApp / Telegram er moto)
+// ICON: the same style of line icon everywhere (like WhatsApp / Telegram)
 // =====================================================
 const ICON_PATHS = {
     smile: '<circle cx="12" cy="12" r="9.2"/><path d="M8.3 14.2a4.6 4.6 0 0 0 7.4 0"/><circle cx="9" cy="9.8" r=".9" fill="currentColor"/><circle cx="15" cy="9.8" r=".9" fill="currentColor"/>',
@@ -83,7 +83,7 @@ function icon(name, cls) {
     return span.firstChild;
 }
 
-// line-icon button (lekha chhara, kintu screen reader er jonno nam)
+// line-icon button (no text, but with a name for screen readers)
 function iconBtn(cls, name, label) {
     const b = el('button', cls);
     b.type = 'button';
@@ -93,7 +93,7 @@ function iconBtn(cls, name, label) {
     return b;
 }
 
-// ---------- dark / light (dashboard er nijer button) ----------
+// ---------- dark / light (the dashboard's own button) ----------
 (function setupThemeToggle() {
     const btn = document.getElementById('theme-toggle');
     const holder = document.getElementById('theme-icon');
@@ -118,7 +118,7 @@ function iconBtn(cls, name, label) {
    - realtime (Socket.IO): instant message, typing..., online green dot
    ===================================================== */
 
-// Live Server (5500) e khulle server-er port 3000 e call jabe, nahole same server
+// When opened through Live Server (5500), calls go to the server on port 3000; otherwise the same server
 const API = (location.port && location.port !== '3000') ? 'http://localhost:3000' : '';
 
 const currentUser = JSON.parse(localStorage.getItem('user'));
@@ -134,43 +134,43 @@ let activeChat = null;          // { id, name, email }
 let lastMsgKey = null;
 let pollTimer = null;
 let unread = {};                // friendId -> { count, last_id, last_message }
-let unreadReady = false;        // prothom load e notification dibo na
+let unreadReady = false;        // no notifications on the first load
 let lastNotified = {};          // friendId -> last notified message id
 let friendsLoaded = false;
-let redrawChats = null;         // chat list nijei abar draw korar function
+let redrawChats = null;         // function that redraws the chat list
 let audioCtx = null;
-let socket = null;              // Socket.IO connection (null hole polling diye cholbe)
+let socket = null;              // Socket.IO connection (if null, falls back to polling)
 let socketUp = false;
-let online = new Set();         // je friend-ra ekhon online
-let typingFrom = {};            // friendId -> timeout (se typing korche)
+let online = new Set();         // friends who are online right now
+let typingFrom = {};            // friendId -> timeout (they are typing)
 let myTypingTimer = null;
 let lastTypingSent = 0;
-let currentMsgs = [];           // khola chat er sob message (search / pin er jonno)
-let sentRequests = [];          // ami je request pathiyechi (Cancel er jonno)
+let currentMsgs = [];           // all messages of the open chat (for search / pin)
+let sentRequests = [];          // requests I have sent (for Cancel)
 let friendStatusFilter = 'all'; // My Friends: all / online / offline
-let groups = [];                // amar group gulo (unread, shesh message soho)
-let groupInfo = null;           // khola group er details: { group, members }
+let groups = [];                // my groups (with unread and last message)
+let groupInfo = null;           // details of the open group: { group, members }
 let groupTyping = {};           // groupId -> { userId: timeout }
-const PAGE_SIZE = 50;           // ekbare koyta message (server er sathe mil)
-let hasMoreOlder = false;       // upore aro purono message ache kina
+const PAGE_SIZE = 50;           // how many messages at a time (matches the server)
+let hasMoreOlder = false;       // whether there are older messages above
 let loadingOlder = false;
-let pinnedList = [];            // server theke pin kora message (purono holeo)
+let pinnedList = [];            // pinned messages from the server (even old ones)
 let chatSettings = {};          // 'u5' / 'g3' -> { pinned_at, archived, muted }
-let showArchived = false;       // Chats e archive kora gulo dekhachhi kina
-let mentionPicks = new Map();   // composer e @ diye bachha: nam -> user id
-let statusGroups = [];          // status: manush onujayi [{ user, statuses, all_viewed }]
-let chatTimerSec = 0;           // khola chat er disappearing timer (second, 0 = bondho)
+let showArchived = false;       // whether Chats is showing the archived ones
+let mentionPicks = new Map();   // picked with @ in the composer: name -> user id
+let statusGroups = [];          // statuses grouped by person [{ user, statuses, all_viewed }]
+let chatTimerSec = 0;           // disappearing timer of the open chat (seconds, 0 = off)
 
-// reaction: database e shudhu key, screen e emoji
+// reactions: only the key in the database, the emoji on screen
 const REACTION_EMOJI = { love: '❤️', haha: '😂', like: '👍', wow: '😳', fire: '🔥' };
 
 // ---------- 3D emoji (Microsoft Fluent Emoji 3D) ----------
-// emoji -> ছবি: ❤️ = 2764-fe0f.webp. Version pin kora, tai hothat bodlabe na
+// emoji -> image: ❤️ = 2764-fe0f.webp. The version is pinned, so it will not change suddenly
 const EMOJI_CDN = 'https://cdn.jsdelivr.net/npm/@lobehub/fluent-emoji-3d@1.1.0/assets/';
 const EMOJI_RE = /\p{Extended_Pictographic}(?:\uFE0F|[\u{1F3FB}-\u{1F3FF}]|\u200D\p{Extended_Pictographic}\uFE0F?)*/gu;
 
-// picker / reaction er emoji gulo amader nijer server e (assets/emoji) - CDN bondho thakleo dekhabe,
-// ar service worker egulo phone e rekhe dey. Baki emoji CDN theke (prothombar er por phone e thake)
+// the emoji in the picker / reactions live on our own server (assets/emoji) - they show even if the CDN is down,
+// and the service worker keeps them on the phone. Other emoji come from the CDN (kept on the phone after the first load)
 const LOCAL_EMOJI = new Set(['1f600', '1f603', '1f604', '1f601', '1f606', '1f605', '1f602', '1f923', '1f60a', '1f607', '1f642', '1f609', '1f60d', '1f970', '1f618', '1f60b', '1f61c', '1f92a', '1f60e', '1f929', '1f973', '1f60f', '1f612', '1f614', '1f622', '1f62d', '1f624', '1f621', '1f92f', '1f633', '1f97a', '1f631', '1f914', '1f917', '1f92d', '1f634', '1f644', '1f62c', '1f91d', '1f44d', '1f44e', '1f44f', '1f64c', '1f64f', '1f4aa', '1f44b', '270c-fe0f', '1f44c', '2764-fe0f', '1f9e1', '1f49b', '1f49a', '1f499', '1f49c', '1f5a4', '1f494', '1f4af', '1f525', '2728', '1f389', '1f382', '1f339', '2615', '1f355', '26bd', '1f3cf', '1f319', '2b50', '1f4f7', '1f3ac', '1f3a4', '1f3b5', '1f4ce', '1f39e-fe0f', '1f4ca', '1f4cc', '23f3', '1f6ab', '1f441-fe0f', '2705', '1f515', '1f514', '1f465']);
 
 function emojiUrl(emoji) {
@@ -182,14 +182,14 @@ function emojiImg(emoji, extraClass) {
     const img = document.createElement('img');
     img.className = 'emo' + (extraClass ? ' ' + extraClass : '');
     img.src = emojiUrl(emoji);
-    img.alt = emoji;                          // copy korle / chhobi na ashle emoji-i thake
+    img.alt = emoji;                          // copying / a missing image keeps the plain emoji
     img.draggable = false;
     img.loading = 'lazy';
-    img.onerror = () => img.replaceWith(document.createTextNode(emoji));   // chhobi na pele sadharon emoji
+    img.onerror = () => img.replaceWith(document.createTextNode(emoji));   // plain emoji if the image is missing
     return img;
 }
 
-// lekhar moddhe je emoji ache segulo 3D chhobi kore boshao
+// replace emoji in the text with 3D images
 function appendRich(parent, text) {
     let i = 0;
     for (const m of (text || '').matchAll(EMOJI_RE)) {
@@ -200,12 +200,12 @@ function appendRich(parent, text) {
     if (i < (text || '').length) parent.appendChild(document.createTextNode(text.slice(i)));
 }
 
-// ---------- Link: lekhar bhitor link clickable + preview card ----------
+// ---------- Links: clickable links inside the text + preview card ----------
 const URL_RE = /\b(?:https?:\/\/|www\.)[^\s<>"']*[^\s<>"'.,;:!?)\]}]/gi;
 
 function linkHref(raw) { return /^https?:\/\//i.test(raw) ? raw : 'https://' + raw; }
 
-// message er lekha: link gulo <a>, baki tuku emoji soho
+// message text: links become <a>, the rest with emoji
 function appendMessageText(parent, text) {
     text = text || '';
     let i = 0;
@@ -229,7 +229,7 @@ function firstLink(text) {
     return m ? linkHref(m[0]) : null;
 }
 
-const previewCache = new Map();         // url -> { data } (null = preview nai) | { pending: Promise }
+const previewCache = new Map();         // url -> { data } (null = no preview) | { pending: Promise }
 
 function linkCard(p) {
     const card = el('a', 'link-card');
@@ -243,7 +243,7 @@ function linkCard(p) {
         img.alt = '';
         img.loading = 'lazy';
         img.referrerPolicy = 'no-referrer';
-        img.onerror = () => img.remove();                  // chhobi na ashle shudhu lekha
+        img.onerror = () => img.remove();                  // text only if the image does not load
         card.appendChild(img);
     }
     const body = el('span', 'link-body');
@@ -254,7 +254,7 @@ function linkCard(p) {
     return card;
 }
 
-// bubble e preview: cache e thakle sathe sathe, na thakle server theke ene boshabo
+// preview in the bubble: immediately if cached, otherwise fetched from the server
 function attachLinkPreview(bubble, url, msgId) {
     const hit = previewCache.get(url);
     if (hit && 'data' in hit) {
@@ -275,11 +275,11 @@ function attachLinkPreview(bubble, url, msgId) {
         if (!target || target.querySelector('.link-card')) return;
         const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
         target.insertBefore(linkCard(data), target.querySelector('.time'));
-        if (nearBottom) box.scrollTop = box.scrollHeight;     // card ashle niche thako
+        if (nearBottom) box.scrollTop = box.scrollHeight;     // stay at the bottom when the card arrives
     });
 }
 
-// shudhu 1-3 ta emoji thakle boro kore dekhabo (Messenger er moto)
+// show it big when there are only 1-3 emoji (like Messenger)
 function isEmojiOnly(text) {
     const t = (text || '').trim();
     if (!t) return false;
@@ -308,7 +308,7 @@ function makeAvatar(name, extraClass, photo) {
     return a;
 }
 
-// avatar + online green dot (dot bahire thake, tai alada wrapper)
+// avatar + green online dot (the dot sits outside, hence a separate wrapper)
 function avatarWithStatus(name, photo, userId) {
     const wrap = el('div', 'av-wrap');
     wrap.appendChild(makeAvatar(name, '', photo));
@@ -318,7 +318,7 @@ function avatarWithStatus(name, photo, userId) {
     return wrap;
 }
 
-// photo thakle photo, nahole nam-er prothom okkhor + rong
+// the photo if there is one, otherwise the first letter of the name + a color
 function setAvatar(node, name, photo) {
     node.textContent = '';
     node.style.background = '';
@@ -340,7 +340,7 @@ function paintAvatar(node, name) {
     node.style.background = `linear-gradient(135deg, ${c1}, ${c2})`;
 }
 
-// sob API call e login token pathay. Token invalid hole abar login e pathay
+// sends the login token with every API call. An invalid token goes back to login
 let loggingOut = false;
 async function authFetch(path, options) {
     options = options || {};
@@ -400,7 +400,7 @@ function init() {
     $('logoutBtn').addEventListener('click', logout);
     $('backBtn').addEventListener('click', () => $('app').classList.remove('chat-open'));
     $('sendMsgBtn').addEventListener('click', sendMessage);
-    // Enter = pathao, Shift + Enter = notun line (Settings e ulto kora jay: tokhon Ctrl + Enter pathay)
+    // Enter = send, Shift + Enter = new line (can be swapped in Settings: then Ctrl + Enter sends)
     $('messageInput').addEventListener('keydown', e => {
         if (e.key !== 'Enter' || e.isComposing) return;
         const send = prefs.enterSend ? !e.shiftKey : (e.ctrlKey || e.metaKey);
@@ -417,29 +417,29 @@ function init() {
     connectSocket();
     if (typeof setupCallUI === 'function') setupCallUI();
 
-    // socket cholle onek kom (backup), na cholle 3 sec e check
+    // much less often while the socket works (backup), every 3 sec when it does not
     let tick = 0;
     setInterval(() => { tick++; if (!socketUp || tick % 10 === 0) loadUnread(); }, 3000);
-    setInterval(loadPending, 10000);    // notun friend request (backup)
-    setInterval(loadFriends, 15000);    // notun friend / photo
-    setInterval(loadGroups, 15000);     // group (backup, socket na thakle)
+    setInterval(loadPending, 10000);    // new friend request (backup)
+    setInterval(loadFriends, 15000);    // new friend / photo
+    setInterval(loadGroups, 15000);     // group (backup, when there is no socket)
     loadGroups();
     loadChatSettings();
     loadMyExtras();
     placeThemeToggle();
     matchMedia('(max-width: 900px)').addEventListener('change', placeThemeToggle);
-    setTimeout(openFromHash, 800);                 // QR / share link theke ashle
+    setTimeout(openFromHash, 800);                 // coming from a QR / share link
     window.addEventListener('hashchange', openFromHash);
     loadStatuses();
-    setInterval(loadStatuses, 5 * 60 * 1000);   // 24 ghonta shesh hoye gele soriye dite
-    initPush();                         // aage permission dile app bondho thakleo notification
+    setInterval(loadStatuses, 5 * 60 * 1000);   // remove once 24 hours have passed
+    initPush();                         // if permission was given before, notifications arrive even when the app is closed
 
     document.addEventListener('visibilitychange', () => {
         if (!document.hidden && activeChat) { loadMessages(true); markActiveRead(); }
         if (!document.hidden) updateBadges();
     });
 
-    // browser notification + sound: prothom click er por allow (browser rule)
+    // browser notification + sound: allowed after the first click (browser rule)
     document.addEventListener('click', () => {
         try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume(); } catch (e) {}
         try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch (e) {}
@@ -447,7 +447,7 @@ function init() {
 }
 
 async function logout() {
-    // ei device e ar notification na + session bondho (beshi deri hole opekkha kori na)
+    // no more notifications on this device + close the session (do not wait too long)
     try {
         await Promise.race([
             Promise.all([unsubscribePush(), postJSON('/api/auth/logout', {}).catch(() => {})]),
@@ -459,7 +459,7 @@ async function logout() {
 }
 
 function switchTab(tab) {
-    if (tab !== activeTab) settingsSection = null;      // Settings e gele prothome talika
+    if (tab !== activeTab) settingsSection = null;      // opening Settings shows the list first
     activeTab = tab;
     document.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
     $('app').classList.remove('chat-open');
@@ -478,7 +478,7 @@ async function loadFriends() {
         if (!changed && friendsLoaded) return;
         friendsLoaded = true;
 
-        // je chat khola ache se ar friend na (remove / block) -> chat bondho
+        // the open chat is no longer a friend (removed / blocked) -> close the chat
         if (activeChat && !activeChat.isGroup && !friends.some(f => f.id === activeChat.id)) closeChat();
 
         if (activeTab === 'chats' && redrawChats) redrawChats();
@@ -506,7 +506,7 @@ async function loadPending() {
         if ((changed || sentChanged) && activeTab === 'requests') renderPane();
         if ((changed || sentChanged) && activeTab === 'find' && searchTerm) {
             const box = $('searchResults');
-            if (box) searchUsers(searchTerm, box);                     // Add/Requested button thik rakho
+            if (box) searchUsers(searchTerm, box);                     // keep the Add/Requested button correct
         }
     } catch (err) { console.error(err); }
 }
@@ -538,7 +538,7 @@ function emptyNote(text, buttonText, onClick) {
     return box;
 }
 
-// ---- Chats (group + friend eksathe, pin / archive / mute soho) ----
+// ---- Chats (groups + friends together, with pin / archive / mute) ----
 function renderChats(body) {
     const row = el('div', 'search-row');
     const field = el('div', 'search-field');
@@ -561,7 +561,7 @@ function renderChats(body) {
     row.appendChild(newGroup);
     body.appendChild(row);
 
-    // filter: All / Unread / Favorites / Groups (WhatsApp er moto)
+    // filter: All / Unread / Favorites / Groups (like WhatsApp)
     const chips = el('div', 'filter-chips chat-filters');
     [['all', 'All'], ['unread', 'Unread'], ['fav', 'Favorites'], ['groups', 'Groups']].forEach(([k, label]) => {
         const c = el('button', 'chip' + (chatFilter === k ? ' active' : ''), label);
@@ -571,7 +571,7 @@ function renderChats(body) {
     });
     body.appendChild(chips);
 
-    // ⭕ Status strip (ami + friend der status)
+    // ⭕ Status strip (me + friends' statuses)
     const strip = el('div', 'status-strip');
     strip.id = 'statusStrip';
     body.appendChild(strip);
@@ -590,7 +590,7 @@ function renderChats(body) {
 
         const st = (r) => chatSettings[r.key] || {};
         const archivedRows = all.filter(r => st(r).archived);
-        // pin agey (notun pin upore), tarpor unread, tarpor shesh message
+        // pinned first (newest pin on top), then unread, then the last message
         const rows = all.filter(r => !!st(r).archived === showArchived)
             .filter(r => chatFilter === 'all' || (chatFilter === 'unread' && r.unread) || (chatFilter === 'fav' && st(r).favorite) || (chatFilter === 'groups' && r.type === 'group'))
             .sort((a, b) => {
@@ -751,7 +751,7 @@ function renderFriends(body) {
 
     const shown = friends
         .filter(f => friendStatusFilter === 'all' || (friendStatusFilter === 'online') === online.has(f.id))
-        .sort((a, b) => (online.has(b.id) - online.has(a.id)) || a.name.localeCompare(b.name));   // online agey
+        .sort((a, b) => (online.has(b.id) - online.has(a.id)) || a.name.localeCompare(b.name));   // online first
 
     if (!shown.length) {
         body.appendChild(emptyNote(friendStatusFilter === 'online' ? 'No friends online right now.' : 'Everyone is online!'));
@@ -829,7 +829,7 @@ function drawSearchResults(container, searched) {
     container.innerHTML = '';
     if (searchResults.length === 0) {
         if (searched) container.appendChild(emptyNote('No users found.'));
-        else drawSuggestions(container);              // khoja na thakle "People you may know"
+        else drawSuggestions(container);              // "People you may know" when nothing is being searched
         return;
     }
 
@@ -844,7 +844,7 @@ function drawSearchResults(container, searched) {
         info.addEventListener('click', () => openProfile(user.id));
         item.appendChild(info);
 
-        // server bole dey amader somporko: friend / sent / received / none
+        // the server tells us the relationship: friend / sent / received / none
         const rel = user.relation || (friends.some(f => f.id === user.id) ? 'friend' : 'none');
         if (rel === 'friend') {
             item.appendChild(el('span', 'tag', 'Friend'));
@@ -869,7 +869,7 @@ function drawSearchResults(container, searched) {
     });
 }
 
-// friend request er por search / profile abar draw (button er obostha bodlabe)
+// redraw search / profile after a friend request (the button state changes)
 function refreshAfterFriendAction() {
     loadPending();
     loadFriends();
@@ -923,7 +923,7 @@ function renderRequests(body) {
         return;
     }
 
-    // je request gulo amar kache esheche: Accept / Reject
+    // requests I have received: Accept / Reject
     if (pending.length) {
         body.appendChild(el('div', 'count-note', 'Received (' + pending.length + ')'));
         pending.forEach(r => {
@@ -949,7 +949,7 @@ function renderRequests(body) {
         });
     }
 
-    // ami je request pathiyechi: Cancel
+    // requests I have sent: Cancel
     if (sentRequests.length) {
         body.appendChild(el('div', 'count-note', 'Sent (' + sentRequests.length + ')'));
         sentRequests.forEach(r => {
@@ -1054,7 +1054,7 @@ function renderProfile(body) {
     });
     card.appendChild(rows);
 
-    // ---- shudhu duita bortaam: Edit profile + Settings (baki sob Settings e) ----
+    // ---- only two options: Edit profile + Settings (everything else is in Settings) ----
     const acts = el('div', 'profile-actions');
     const edit = el('button', 'btn-soft');
     edit.type = 'button';
@@ -1108,7 +1108,7 @@ function paintCover(box, url) {
     box.style.backgroundImage = url ? 'url("' + cldUrl(url, 'c_fill,w_900,h_300,q_auto,f_auto') + '")' : '';
 }
 
-// purono login e cover chhilo na, tai ekbar server theke niye ashi
+// older logins have no cover, so fetch it once from the server
 let coverSynced = false;
 async function syncMyCover() {
     if (coverSynced) return;
@@ -1161,7 +1161,7 @@ async function removeCover() {
 }
 
 // ---- profile photo upload ----
-// Photo browser-e-i chhoto (192x192 square) kore neya hoy, tai phone-er boro photo-o cholbe
+// the photo is resized in the browser (192x192 square), so big phone photos work too
 function resizeToJpeg(file, size) {
     return new Promise((resolve, reject) => {
         const url = URL.createObjectURL(file);
@@ -1205,7 +1205,7 @@ async function savePhoto(dataUrl) {
         const result = await res.json();
         if (!res.ok) { alert(result.message || 'Could not save photo'); return; }
 
-        currentUser.avatar = result.avatar;                       // null hole muche gese
+        currentUser.avatar = result.avatar;                       // null means it was deleted
         localStorage.setItem('user', JSON.stringify(currentUser));
         setAvatar($('meAvatar'), currentUser.name, currentUser.avatar);
         if (activeTab === 'profile') renderPane();
@@ -1216,20 +1216,20 @@ async function savePhoto(dataUrl) {
 }
 
 // ---------- chat ----------
-// group id ar user id eki songkhya hote pare, tai "g5" / "u5" diye alada kori
+// a group id and a user id can be the same number, so they are kept apart as "g5" / "u5"
 function chatKey(c) { return c ? (c.isGroup ? 'g' : 'u') + c.id : ''; }
 function isActive(c) { return !!activeChat && chatKey(activeChat) === chatKey(c); }
 function isGroupChat() { return !!(activeChat && activeChat.isGroup); }
-// message kothay jabe: friend ke na group e
+// where the message goes: to a friend or a group
 function chatTarget() { return isGroupChat() ? { group_id: activeChat.id } : { receiver_id: activeChat.id }; }
 
 function openChat(friend) {
-    if (activeChat && !isActive(friend)) sendTyping(false);   // ager chat e typing bondho
-    // ager chat er lekha draft hisebe rekhe dei (edit cholle na)
-    clearTimeout(draftTimer);                       // purono timer jeno notun chat er khali lekha diye draft na muche
+    if (activeChat && !isActive(friend)) sendTyping(false);   // stop typing in the previous chat
+    // keep the text of the previous chat as a draft (not while editing)
+    clearTimeout(draftTimer);                       // so the old timer does not wipe the draft with the new chat's empty text
     if (activeChat && !isActive(friend) && !(composeMode && composeMode.type === 'edit')) saveDraftNow(chatKey(activeChat));
     exitSelectMode();
-    // koyta na-porha message chhilo (porar age), divider er jonno
+    // how many unread messages there were (before reading), for the divider
     openUnreadCount = friend.isGroup
         ? ((groups.find(g => g.id === friend.id) || {}).unread || 0)
         : ((unread[friend.id] || {}).count || 0);
@@ -1246,7 +1246,7 @@ function openChat(friend) {
 
     $('chatTitle').textContent = friend.name;
     setAvatar($('chatAvatar'), friend.name, isGroup ? friend.photo : friend.avatar);
-    // group e call nai
+    // no calls in groups
     $('audioCallBtn').hidden = isGroup;
     $('videoCallBtn').hidden = isGroup;
     applyComposerPermission();
@@ -1255,18 +1255,18 @@ function openChat(friend) {
     $('messageContainer').innerHTML = '';
     if (activeTab === 'chats') renderPane();       // highlight active chat
 
-    // notun chat: age purono chat er message muche, tarpor shesh 50 ta load
+    // new chat: clear the old chat's messages first, then load the last 50
     currentMsgs = [];
     hasMoreOlder = false;
     pinnedList = [];
     markActiveRead();
     loadMessages(true);
     clearInterval(pollTimer);
-    pollTimer = setInterval(() => { if (!socketUp) loadMessages(false); }, 3000);   // socket na thakle auto-refresh
-    if (composeMode) cancelCompose();               // onno chat e reply/edit cholbe na
-    restoreDraft();                                 // ei chat er draft (thakle)
+    pollTimer = setInterval(() => { if (!socketUp) loadMessages(false); }, 3000);   // auto-refresh when there is no socket
+    if (composeMode) cancelCompose();               // reply/edit does not carry over to another chat
+    restoreDraft();                                 // this chat's draft (if any)
     closeSearch();
-    stopRecording(true);                            // onno chat e gele recording batil
+    stopRecording(true);                            // moving to another chat cancels the recording
     pinIndex = 0;
     if (isGroup) loadGroupInfo(friend.id);
     chatTimerSec = 0;
@@ -1281,7 +1281,7 @@ function openGroup(g) {
     openChat({ isGroup: true, id: g.id, name: g.name, photo: g.photo, member_count: g.member_count });
 }
 
-// khola chat "porha hoyeche"
+// mark the open chat as "read"
 function markActiveRead() {
     if (!activeChat) return;
     if (activeChat.isGroup) markGroupRead(activeChat.id);
@@ -1301,10 +1301,10 @@ function openMsgMenu(msg, anchor) {
     menuOpenedAt = Date.now();
     const isMe = msg.sender_id === currentUser.id;
 
-    // kon kon option dekhabo (nijer message hole Edit/Unsend o)
+    // which options to show (Edit/Unsend too for your own message)
     let items;
     if (msg.deleted_at) {
-        // unsend kora message e shudhu "Delete for me"
+        // only "Delete for me" on an unsent message
         items = [{ label: '🗑️ Delete for me', action: () => deleteForMe(msg), danger: true }];
     } else {
         items = [
@@ -1316,7 +1316,7 @@ function openMsgMenu(msg, anchor) {
         ];
         if (isMe && isGroupChat()) items.push({ label: '👁 Seen by', action: () => openSeenBy(msg) });
         if (isMe) {
-            if (msg.message && !msg.poll) items.push({ label: '✏️ Edit',   action: () => startEdit(msg) });   // shudhu lekha edit hoy
+            if (msg.message && !msg.poll) items.push({ label: '✏️ Edit',   action: () => startEdit(msg) });   // only the text can be edited
             items.push({ label: '🚫 Unsend', action: () => unsendMessage(msg), danger: true });
         }
         items.push({ label: 'Select', action: () => startSelect(msg) });
@@ -1325,7 +1325,7 @@ function openMsgMenu(msg, anchor) {
 
     msgMenu = el('div', 'msg-menu');
 
-    // upore 5 ta reaction (unsend kora message e na)
+    // 5 reactions on top (not on unsent messages)
     if (!msg.deleted_at) {
         const mine = (msg.reactions || []).find(r => r.user_id === currentUser.id);
         const row = el('div', 'react-row');
@@ -1347,18 +1347,18 @@ function openMsgMenu(msg, anchor) {
     });
     document.body.appendChild(msgMenu);
 
-    // menu ke anchor er pashe boshao, screen er baire jete dibo na
+    // place the menu next to its anchor, never off screen
     const r = anchor.getBoundingClientRect();
     const m = msgMenu.getBoundingClientRect();
     let top = r.bottom + 4;
-    if (top + m.height > window.innerHeight - 8) top = r.top - m.height - 4;   // niche jayga na thakle upore
+    if (top + m.height > window.innerHeight - 8) top = r.top - m.height - 4;   // above if there is no room below
     let left = isMe ? r.right - m.width : r.left;
     left = Math.max(8, Math.min(left, window.innerWidth - m.width - 8));
     msgMenu.style.top = top + 'px';
     msgMenu.style.left = left + 'px';
 }
 
-// bahire click ba Esc chaple menu bondho
+// clicking outside or pressing Esc closes the menu
 document.addEventListener('click', () => { if (Date.now() - menuOpenedAt > 400) closeMsgMenu(); });
 document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
@@ -1375,7 +1375,7 @@ document.addEventListener('keydown', (e) => {
     else if (searchOpen) closeSearch();
 });
 
-// protita message bubble e ⋮ button + mobile e chepe dhora
+// a ⋮ button on each message bubble + long press on mobile
 function attachMsgMenu(bubble, msg) {
     const btn = el('button', 'msg-more', '⋮');
     btn.type = 'button';
@@ -1412,7 +1412,7 @@ async function deleteForMe(msg) {
     } catch (err) { console.error(err); }
 }
 
-// ---------- Reply / Edit (message likhar jaygar upore bar) ----------
+// ---------- Reply / Edit (bar above the message box) ----------
 let composeMode = null;          // { type: 'reply' | 'edit', msg }
 
 function senderName(id) {
@@ -1474,7 +1474,7 @@ function cancelCompose() {
     if (wasEdit) { $('messageInput').value = ''; restoreDraft(); }
 }
 
-// reply kora message er upore mul message er choto preview
+// a short preview of the original message above a reply
 function replyQuote(msg) {
     const q = el('div', 'reply-quote');
     q.appendChild(el('strong', '', msg.reply_sender_id === currentUser.id ? 'You' : (msg.reply_sender_name || senderName(msg.reply_sender_id))));
@@ -1490,12 +1490,12 @@ function replyQuote(msg) {
     return q;
 }
 
-// preview e click korle mul message e scroll + ektu jholok.
-// message ta purono hole (ekhono load hoy ni) age upore load kore ani
+// clicking the preview scrolls to the original message + a short blink.
+// if the message is old (not loaded yet), load the older ones first
 async function jumpToMessage(id, quiet) {
     await ensureLoaded(id);
     const target = document.querySelector('#messageContainer .msg[data-id="' + id + '"]');
-    if (!target) return false;                 // "Delete for me" kora thakle pawa jabe na
+    if (!target) return false;                 // not available if it was "Deleted for me"
     target.scrollIntoView({ behavior: quiet ? 'auto' : 'smooth', block: 'center' });
     if (!quiet) {
         target.classList.add('flash');
@@ -1504,7 +1504,7 @@ async function jumpToMessage(id, quiet) {
     return true;
 }
 
-// ---------- Forward (ek sathe koyekjon friend) ----------
+// ---------- Forward (to several friends at once) ----------
 function closeForward() {
     const o = $('fwdOverlay');
     if (o) o.remove();
@@ -1556,7 +1556,7 @@ function openForward(msgOrList) {
         send.textContent = 'Sending...';
         try {
             let r = {};
-            for (const m of list0) {          // purono theke notun kromey
+            for (const m of list0) {          // from old to new
                 r = await postJSON('/api/messages/forward', { message_id: m.id, friend_ids: [...chosen] });
                 if (!r.ok) break;
             }
@@ -1596,7 +1596,7 @@ async function togglePin(msg) {
     } catch (err) { console.error(err); }
 }
 
-// bubble er niche reaction gulo: ❤️ 2  👍 1
+// reactions below the bubble: ❤️ 2  👍 1
 function reactionPills(msg) {
     const groups = {};
     (msg.reactions || []).forEach(r => { (groups[r.reaction] = groups[r.reaction] || []).push(r.user_id); });
@@ -1616,13 +1616,13 @@ function reactionPills(msg) {
     return wrap;
 }
 
-// ---------- Pinned bar (chat er upore) ----------
+// ---------- Pinned bar (above the chat) ----------
 let pinIndex = 0;
 
 function renderPinnedBar() {
     const bar = $('pinnedBar');
     if (!bar) return;
-    const pinned = pinnedList;                  // server theke, notun pin agey (purono message holeo)
+    const pinned = pinnedList;                  // from the server, newest pin first (even for old messages)
     bar.innerHTML = '';
     if (!pinned.length) { bar.hidden = true; return; }
     bar.hidden = false;
@@ -1642,10 +1642,10 @@ function renderPinnedBar() {
     };
 }
 
-// ---------- Message search (khola chat er moddhe) ----------
+// ---------- Message search (inside the open chat) ----------
 let searchOpen = false;
 let searchQ = '';
-let searchIds = [];             // server theke: puro history te mil thaka message er id
+let searchIds = [];             // from the server: ids of matching messages across the whole history
 let searchPos = -1;
 let searchTimer = null;
 let searchReq = 0;
@@ -1670,12 +1670,12 @@ function closeSearch() {
 
 function onSearchInput(value) {
     searchQ = value.trim();
-    applySearch();                                  // load kora message e sathe sathe highlight
+    applySearch();                                  // highlight right away if the message is loaded
     clearTimeout(searchTimer);
-    searchTimer = setTimeout(runServerSearch, 350); // tarpor puro history te khoja
+    searchTimer = setTimeout(runServerSearch, 350); // then search the whole history
 }
 
-// puro conversation e khoje (purono, load na kora message o)
+// searches the whole conversation (old, not-yet-loaded messages too)
 async function runServerSearch() {
     const q = searchQ;
     const my = ++searchReq;
@@ -1683,9 +1683,9 @@ async function runServerSearch() {
     const params = activeChat.isGroup ? { group: activeChat.id, q } : { user: activeChat.id, q };
     try {
         const data = await request('/api/messages/search?' + new URLSearchParams(params));
-        if (my !== searchReq) return;               // ar o notun khoja chole esheche
+        if (my !== searchReq) return;               // a newer search has started
         searchIds = data.ids || [];
-        searchPos = searchIds.length - 1;           // shobcheye notun mil theke shuru
+        searchPos = searchIds.length - 1;           // start from the newest match
         goToSearchHit();
     } catch (err) { console.error(err); }
 }
@@ -1706,7 +1706,7 @@ function markSearchCurrent() {
     if (cur) cur.classList.add('search-current');
 }
 
-// mil thaka lekha <mark> diye highlight (shudhu screen e ja ache)
+// highlight the matching text with <mark> (only what is on screen)
 function applySearch() {
     const box = $('messageContainer');
     const q = searchQ.toLowerCase();
@@ -1714,8 +1714,8 @@ function applySearch() {
         const raw = span.dataset.raw || '';
         const lower = raw.toLowerCase();
         const hit = q && lower.includes(q);
-        if (!hit && !span.querySelector('mark')) return;            // kichu bodlanor nai
-        span.textContent = '';                                      // purono highlight muche felo
+        if (!hit && !span.querySelector('mark')) return;            // nothing to change
+        span.textContent = '';                                      // clear the old highlight
         if (!hit) { appendMessageText(span, raw); return; }
         let i = 0, at;
         while ((at = lower.indexOf(q, i)) !== -1) {
@@ -1762,7 +1762,7 @@ function toggleEmojiPanel(btn) {
     panel.style.top = Math.max(8, r.top - h - 8) + 'px';
 }
 
-// cursor jekhane, emoji sekhane boshbe
+// the emoji goes where the cursor is
 function insertEmoji(emoji) {
     const input = $('messageInput');
     const start = input.selectionStart ?? input.value.length;
@@ -1774,13 +1774,13 @@ function insertEmoji(emoji) {
     onTypingInput();
 }
 
-// ---------- page load e ekbar: search bar, pinned bar, emoji button ----------
+// ---------- once on page load: search bar, pinned bar, emoji button ----------
 function setupChatExtras() {
     const box = $('messageContainer');
     setupJumpButton();
     setupSelectClicks();
     setupSwipeReply();
-    // upore scroll korle purono message
+    // older messages when scrolling up
     box.addEventListener('scroll', () => { if (box.scrollTop < 150) loadOlder(); }, { passive: true });
 
     // search bar
@@ -1811,7 +1811,7 @@ function setupChatExtras() {
     pb.hidden = true;
     box.parentNode.insertBefore(pb, box);
 
-    // header e 🔍 button (call button er age)
+    // 🔍 button in the header (before the call button)
     const actions = document.querySelector('.chat-actions');
     const sbtn = el('button', 'icon-btn');
     sbtn.type = 'button';
@@ -1821,7 +1821,7 @@ function setupChatExtras() {
     sbtn.addEventListener('click', () => (searchOpen ? closeSearch() : openSearch()));
     actions.insertBefore(sbtn, actions.firstChild);
 
-    // header e ⋯ (Profile / Remove / Block / Report), ar nam-chhobi te click = profile
+    // ⋯ in the header (Profile / Remove / Block / Report), and clicking the name/photo = profile
     const hmore = el('button', 'icon-btn more-btn', '⋯');
     hmore.type = 'button';
     hmore.title = 'More';
@@ -1849,7 +1849,7 @@ function setupChatExtras() {
         });
     });
 
-    // composer e 😊 button + emoji panel
+    // 😊 button in the composer + emoji panel
     const composer = document.querySelector('.composer');
     const ebtn = el('button', 'emoji-btn');
     ebtn.appendChild(icon('smile'));
@@ -1862,7 +1862,7 @@ function setupChatExtras() {
     const panel = el('div', 'emoji-panel');
     panel.id = 'emojiPanel';
     panel.hidden = true;
-    // upore duita tab: Emoji / Sticker
+    // two tabs at the top: Emoji / Sticker
     const tabs = el('div', 'emoji-tabs');
     const tE = el('button', 'chip active', '😊 Emoji');
     const tS = el('button', 'chip', '🧸 Stickers');
@@ -1903,7 +1903,7 @@ function setupChatExtras() {
     setupFileSharing();     // 📎 🎤 drag & drop, upload progress
 }
 
-// phone e chand/surjo button niche menu theke soriye uporer "Chats" shironamer pashe
+// on phones, move the moon/sun button from the bottom menu up next to the "Chats" title
 function placeThemeToggle() {
     const btn = $('theme-toggle');
     if (!btn) return;
@@ -1938,7 +1938,7 @@ function profileLinks(links) {
     return wrap;
 }
 
-// nijer username, bio, link, demo kina (login er por server theke)
+// your username, bio, links, whether it is the demo (from the server after login)
 async function loadMyExtras() {
     try {
         const d = await request('/api/users/me');
@@ -1967,7 +1967,7 @@ function showDemoBanner() {
     document.body.appendChild(b);
 }
 
-// QR / share link khule ashle: dashboard.html#u=username -> sei profile
+// opened from a QR / share link: dashboard.html#u=username -> that profile
 async function openFromHash() {
     const m = location.hash.match(/^#u=([a-zA-Z0-9_.]{1,30})$/);
     if (!m) return;
@@ -2009,7 +2009,7 @@ async function openShareCard() {
     body.appendChild(row);
 }
 
-// card ta chhobi (PNG) hisebe banano
+// the card is drawn as an image (PNG)
 function downloadCard(qrBox) {
     const W = 1000, H = 560, c = document.createElement('canvas');
     c.width = W; c.height = H;
@@ -2039,7 +2039,7 @@ function downloadCard(qrBox) {
         x.font = '800 30px "Bricolage Grotesque", "Segoe UI", sans-serif';
         x.fillStyle = '#fff';
         x.fillText('TalkFav', 70, 520);
-        // QR shada box e
+        // QR in a white box
         x.fillStyle = '#fff';
         x.beginPath(); x.roundRect(650, 140, 290, 290, 28); x.fill();
         const q = qrBox.querySelector('canvas') || qrBox.querySelector('img');
@@ -2052,7 +2052,7 @@ function downloadCard(qrBox) {
         a.download = 'talkfav-' + (currentUser.username || 'card') + '.png';
         a.click();
     };
-    // chhobi (thakle) gol kore
+    // the photo (if any), cut into a circle
     const cx = 140, cy = 160, r = 70;
     x.fillStyle = 'rgba(255,255,255,.25)';
     x.beginPath(); x.arc(cx, cy, r + 6, 0, Math.PI * 2); x.fill();
@@ -2074,7 +2074,7 @@ function downloadCard(qrBox) {
     }
 }
 
-// app er bhitore QR scan (camera) - jekhane browser BarcodeDetector dey
+// in-app QR scan (camera) - where the browser provides BarcodeDetector
 async function openQrScanner() {
     if (!('BarcodeDetector' in window)) {
         alert('Your browser can\u2019t scan inside the app. Open your phone camera and point it at the QR code instead — it will open the profile.');
@@ -2112,11 +2112,11 @@ async function openQrScanner() {
 }
 
 // =====================================================
-// SWIPE TO REPLY (WhatsApp er moto: message dane tene chhere dile Reply)
+// SWIPE TO REPLY (like WhatsApp: drag a message to the right and let go to reply)
 // =====================================================
 function setupSwipeReply() {
     const box = $('messageContainer');
-    const LIMIT = 80, TRIGGER = 56;            // koto dur tana jay, koto dur tanle Reply
+    const LIMIT = 80, TRIGGER = 56;            // how far it can be dragged, and how far triggers Reply
     let s = null;                              // { bubble, msg, x0, y0, dx, mode, hint, buzzed }
 
     const reset = () => {
@@ -2144,7 +2144,7 @@ function setupSwipeReply() {
         const t = e.touches[0];
         const dx = t.clientX - s.x0, dy = t.clientY - s.y0;
         if (!s.mode) {
-            if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { s = null; return; }      // upor-niche scroll
+            if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { s = null; return; }      // scroll up and down
             if (dx > 12 && dx > Math.abs(dy) * 1.4) {
                 s.mode = 'swipe';
                 s.hint = el('span', 'swipe-hint');
@@ -2152,7 +2152,7 @@ function setupSwipeReply() {
                 s.bubble.appendChild(s.hint);
             } else return;
         }
-        e.preventDefault();                        // tanar somoy page scroll / long-press menu na
+        e.preventDefault();                        // no page scroll / long-press menu while dragging
         s.dx = Math.max(0, Math.min(dx * 0.75, LIMIT));
         s.bubble.style.transform = 'translateX(' + s.dx + 'px)';
         const p = Math.min(s.dx / TRIGGER, 1);
@@ -2173,14 +2173,14 @@ function setupSwipeReply() {
 }
 
 // =====================================================
-// DHAP 2: Draft, Unread divider, Jump to latest, onek message bachai, multi-line
+// STEP 2: Draft, Unread divider, Jump to latest, select many messages, multi-line
 // =====================================================
 let openUnreadCount = 0, unreadDividerId = null, unreadDividerCount = 0, pendingDividerScroll = false;
 let newWhileAway = 0;
 let selectMode = false;
 const selectedIds = new Set();
 
-// ---------- lekhar ghor nijei boro hoy (6 line porjonto) ----------
+// ---------- the text box grows by itself (up to 6 lines) ----------
 function autoGrowInput() {
     const ta = $('messageInput');
     if (!ta || ta.tagName !== 'TEXTAREA') return;
@@ -2189,7 +2189,7 @@ function autoGrowInput() {
     ta.style.overflowY = ta.scrollHeight > 150 ? 'auto' : 'hidden';
 }
 
-// ---------- Draft (likhe pathano hoy ni) ----------
+// ---------- Draft (written but not sent) ----------
 function readDrafts() { try { return JSON.parse(localStorage.getItem('tf_drafts') || '{}'); } catch (e) { return {}; } }
 function writeDrafts(d) { try { localStorage.setItem('tf_drafts', JSON.stringify(d)); } catch (e) {} }
 function saveDraftNow(key) {
@@ -2218,7 +2218,7 @@ function restoreDraft() {
     autoGrowInput();
 }
 function draftFor(key) { return readDrafts()[key] || ''; }
-// page bondho korar age o rekhe dei
+// also save it before the page closes
 window.addEventListener('beforeunload', () => { if (activeChat && !(composeMode && composeMode.type === 'edit')) saveDraftNow(chatKey(activeChat)); });
 
 // ---------- Jump to latest ----------
@@ -2256,7 +2256,7 @@ function setupJumpButton() {
     $('messageContainer').addEventListener('scroll', updateJumpButton, { passive: true });
 }
 
-// ---------- onek message ekbare bachai ----------
+// ---------- select many messages at once ----------
 function startSelect(msg) {
     selectMode = true;
     selectedIds.clear();
@@ -2323,7 +2323,7 @@ async function deleteSelected() {
     loadMessages(false);
     showToast('Deleted', list.length + (list.length === 1 ? ' message' : ' messages') + ' removed for you');
 }
-// select mode e bubble e click = bachai / bad
+// in select mode, clicking a bubble = select / unselect
 function setupSelectClicks() {
     $('messageContainer').addEventListener('click', (e) => {
         if (!selectMode) return;
@@ -2459,12 +2459,12 @@ async function open2FA() {
 }
 
 // =====================================================
-// BROWSER ER BHUL SERVER E PATHANO (Admin panel e dekha jabe)
+// SEND BROWSER ERRORS TO THE SERVER (visible in the Admin panel)
 // =====================================================
 (function reportErrors() {
     let sent = 0;
     const send = (message, stack) => {
-        if (sent >= 5 || !message) return;                // ek page e 5 tar beshi na
+        if (sent >= 5 || !message) return;                // no more than 5 per page
         sent++;
         try {
             fetch(API + '/api/logs/client', {
@@ -2479,12 +2479,12 @@ async function open2FA() {
 })();
 
 // =====================================================
-// SETTINGS (WhatsApp / Telegram er moto: talika -> bhitore)
+// SETTINGS (like WhatsApp / Telegram: a list -> details inside)
 // =====================================================
 let settingsSection = null;
 let isAdminUser = null;
 
-// nijer device er pochhondo (browser e thake)
+// this device's own preferences (kept in the browser)
 const prefs = {
     get sound() { return localStorage.getItem('tf_sound') !== '0'; },
     set sound(v) { localStorage.setItem('tf_sound', v ? '1' : '0'); },
@@ -2512,7 +2512,7 @@ function applyThemeMode() {
 systemDark.addEventListener('change', () => { if (prefs.themeMode === 'system') applyThemeMode(); });
 applyTextSize();
 if (prefs.themeMode === 'system') applyThemeMode();
-// uporer chand/surjo button chaple "System" theke ber hoye jay
+// pressing the moon/sun button at the top switches away from "System"
 document.getElementById('theme-toggle') && document.getElementById('theme-toggle').addEventListener('click', () => {
     localStorage.setItem('tf_theme_mode', document.documentElement.getAttribute('data-theme'));
 });
@@ -2541,7 +2541,7 @@ function renderSettings(body) {
 }
 
 function renderSettingsList(body) {
-    // upore nijer chhoto card
+    // my own small card at the top
     const me = el('button', 'set-me');
     me.type = 'button';
     me.appendChild(makeAvatar(currentUser.name, '', currentUser.avatar));
@@ -2618,7 +2618,7 @@ function segmented(label, options, value, onPick) {
     return wrap;
 }
 
-// ---------- bibhag gulo ----------
+// ---------- sections ----------
 function setAccount(box) {
     const rows = el('div', 'info-rows');
     [['Name', currentUser.name], ['Email', currentUser.email], ['Phone', currentUser.phone || '—'], ['Country', currentUser.country || '—']].forEach(([k, v]) => {
@@ -2986,7 +2986,7 @@ function shareLocation() {
     }, { enableHighAccuracy: true, timeout: 15000 });
 }
 
-// OpenStreetMap er ekta tile e jayga ta majhkhane + pin
+// the spot in the middle of an OpenStreetMap tile + a pin
 function locationCard(latlon) {
     const [lat, lon] = String(latlon || '').split(',').map(Number);
     const card = el('a', 'loc-card');
@@ -3001,7 +3001,7 @@ function locationCard(latlon) {
         const yf = (1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2 * n;
         const tx = Math.floor(xf), ty = Math.floor(yf);
         const map = el('div', 'loc-map');
-        // 3x3 tile, jate jayga ta jekono kone thakleo map bhora thake
+        // 3x3 tiles, so the map stays filled wherever the spot sits
         for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
             const t = el('img', 'loc-tile');
             t.src = 'https://tile.openstreetmap.org/' + z + '/' + (tx + dx) + '/' + (ty + dy) + '.png';
@@ -3113,7 +3113,7 @@ async function exportChat() {
 }
 
 // =====================================================
-// ADMIN PANEL (shudhu ADMIN_EMAILS er manush ra)
+// ADMIN PANEL (only people in ADMIN_EMAILS)
 // =====================================================
 async function openAdminPanel() {
     const box = openModal('🛡️ Admin panel');
@@ -3274,7 +3274,7 @@ function openChatTimer() {
     box.appendChild(form);
 }
 
-// meyad shesh message screen theke-o soriye dao (server o 5 minit por por muche)
+// remove expired messages from the screen too (the server also deletes them every 5 minutes)
 setInterval(() => {
     if (!currentMsgs.length) return;
     const now = Date.now();
@@ -3368,7 +3368,7 @@ async function sendGif(g) {
 }
 
 // =====================================================
-// CHAT WALLPAPER (shudhu nijer screen e)
+// CHAT WALLPAPER (only on your own screen)
 // =====================================================
 const WALLPAPERS = ['sky', 'sunset', 'mint', 'lavender', 'peach', 'night', 'ocean', 'forest', 'dots', 'doodle', 'hearts', 'grid'];
 
@@ -3404,13 +3404,13 @@ function openWallpaper(allOnly) {
     all.type = 'checkbox';
     allRow.appendChild(all);
     allRow.appendChild(el('span', '', 'Use for all my chats'));
-    if (allOnly) { all.checked = true; allRow.hidden = true; }      // Settings theke: sob chat er default
+    if (allOnly) { all.checked = true; allRow.hidden = true; }      // from Settings: the default for all chats
 
     const save = async (wallpaper) => {
         const body = all.checked ? { type: 'a', wallpaper } : { type: target.isGroup ? 'g' : 'u', id: target.id, wallpaper };
         const r = await postJSON('/api/chat-settings', body).catch(() => ({}));
         if (!r.ok) { alert(r.message || 'Could not save wallpaper.'); return; }
-        // "sob chat" dile ei chat er nijer ta muche dei, jate default ta dekhay
+        // choosing "all chats" removes this chat's own one, so the default shows
         if (all.checked && target) await postJSON('/api/chat-settings', { type: target.isGroup ? 'g' : 'u', id: target.id, wallpaper: null }).catch(() => {});
         await loadChatSettings();
         closeModal();
@@ -3540,7 +3540,7 @@ async function openSeenBy(msg) {
 }
 
 // =====================================================
-// STATUS / STORY (24 ghonta)
+// STATUS / STORY (24 hours)
 // =====================================================
 const STATUS_BGS = ['#7c5cff', '#2f7bff', '#ec1fc8', '#16a34a', '#f59e0b', '#ef4444', '#0f172a', '#0ea5e9'];
 
@@ -3565,7 +3565,7 @@ function drawStatusStrip() {
     strip.innerHTML = '';
     const mine = statusGroups.find(g => g.user.id === currentUser.id);
 
-    // amar status: thakle dekho, + diye notun
+    // my status: view it if there is one, + to add a new one
     const me = el('div', 'status-item');
     const meRing = el('button', 'status-ring' + (mine ? ' mine' : ' empty'));
     meRing.type = 'button';
@@ -3588,7 +3588,7 @@ function drawStatusStrip() {
         ring.title = g.user.name;
         ring.appendChild(makeAvatar(g.user.name, '', g.user.avatar));
         ring.addEventListener('click', () => {
-            const first = g.statuses.findIndex(x => !x.viewed);          // na dekha theke shuru
+            const first = g.statuses.findIndex(x => !x.viewed);          // start from the unseen ones
             openStatusViewer(gi, first === -1 ? 0 : first);
         });
         it.appendChild(ring);
@@ -3597,7 +3597,7 @@ function drawStatusStrip() {
     });
 }
 
-// ---------- notun status ----------
+// ---------- new status ----------
 function openCreateStatus() {
     const box = openModal('New status');
     const form = el('div', 'group-form status-form');
@@ -3690,7 +3690,7 @@ function openCreateStatus() {
     preview.focus();
 }
 
-// ---------- status dekha (full screen) ----------
+// ---------- viewing a status (full screen) ----------
 let sv = null;      // { gi, si, timer, start, dur, paused, el }
 
 function closeStatusViewer() {
@@ -3724,7 +3724,7 @@ function showStatus() {
     cancelAnimationFrame(sv.raf);
 
     const frame = el('div', 'sv-frame');
-    // upore progress bar
+    // progress bar at the top
     const bars = el('div', 'sv-bars');
     g.statuses.forEach((_, i) => {
         const b = el('span', 'sv-bar');
@@ -3768,7 +3768,7 @@ function showStatus() {
     }
     frame.appendChild(content);
 
-    // baame tap = ager, daane = porer; chepe dhorle thame
+    // tap left = previous, right = next; press and hold to pause
     const prevZone = el('button', 'sv-zone sv-prev');
     const nextZone = el('button', 'sv-zone sv-next');
     prevZone.type = nextZone.type = 'button';
@@ -3807,7 +3807,7 @@ function showStatus() {
     }
     ov.appendChild(frame);
 
-    // koto khon dekhabe: lekha/chhobi 5 sec, video tar dorghotto (max 30 sec)
+    // how long to show: text/photo 5 sec, video its own length (max 30 sec)
     sv.elapsed = 0;
     sv.paused = false;
     const fill = bars.children[sv.si].firstChild;
@@ -3847,7 +3847,7 @@ function advanceStatus() {
 
 function nextStatusGroup() {
     if (!sv) return;
-    // amar status shesh hole bondho; onner hole porer manush
+    // close after my own statuses; for others, go to the next person
     if (statusGroups[sv.gi] && statusGroups[sv.gi].user.id === currentUser.id) { closeStatusViewer(); return; }
     const next = statusGroups.findIndex((g, i) => i > sv.gi && g.user.id !== currentUser.id);
     if (next === -1) { closeStatusViewer(); return; }
@@ -3879,7 +3879,7 @@ async function showStatusViewers(st) {
 }
 
 // =====================================================
-// PUSH NOTIFICATION (app bondho thakleo)
+// PUSH NOTIFICATION (even when the app is closed)
 // =====================================================
 let appConfig = null;
 async function getConfig() {
@@ -3898,7 +3898,7 @@ function urlB64ToUint8Array(base64) {
     return Uint8Array.from([...raw].map(c => c.charCodeAt(0)));
 }
 
-// browser theke "subscription" niye server e pathai
+// get a "subscription" from the browser and send it to the server
 async function subscribePush(askPermission) {
     if (!pushSupported()) return 'unsupported';
     const cfg = await getConfig();
@@ -3923,7 +3923,7 @@ async function unsubscribePush() {
     }
 }
 
-// age permission dile chupchap chalu kori (notun device / login er por)
+// if permission was given before, turn it on quietly (new device / after login)
 function initPush() {
     if (pushSupported() && Notification.permission === 'granted') subscribePush(false).catch(console.error);
 }
@@ -3956,7 +3956,7 @@ async function refreshPushButton(btn) {
 }
 
 // =====================================================
-// @MENTION (group e)
+// @MENTION (in groups)
 // =====================================================
 let mentionBox = null;
 
@@ -3982,7 +3982,7 @@ function setupMentions(input) {
     input.addEventListener('blur', () => setTimeout(() => { if (mentionBox) mentionBox.hidden = true; }, 200));
 }
 
-// cursor er age "@kichu" thakle member der list
+// if "@something" is right before the cursor, show the member list
 function updateMentionBox(input) {
     if (!isGroupChat() || !groupInfo) { mentionBox.hidden = true; return; }
     const before = input.value.slice(0, input.selectionStart);
@@ -3997,9 +3997,9 @@ function updateMentionBox(input) {
         it.type = 'button';
         it.appendChild(makeAvatar(mem.name, 'tiny', mem.avatar));
         it.appendChild(el('span', '', mem.name));
-        it.addEventListener('mousedown', (e) => e.preventDefault());       // input er focus thakuk
+        it.addEventListener('mousedown', (e) => e.preventDefault());       // keep the focus on the input
         it.addEventListener('click', () => {
-            const start = before.length - m[1].length - 1;                   // '@' er jayga
+            const start = before.length - m[1].length - 1;                   // position of the '@'
             const after = input.value.slice(input.selectionStart);
             input.value = input.value.slice(0, start) + '@' + mem.name + ' ' + after;
             const pos = start + mem.name.length + 2;
@@ -4017,17 +4017,17 @@ function updateMentionBox(input) {
     mentionBox.style.top = (r.top - mentionBox.offsetHeight - 8) + 'px';
 }
 
-// pathanor age: lekhay ekhono je "@Nam" gulo ache tader id
+// before sending: the ids of the "@Name" mentions still in the text
 function collectMentions(text) {
     if (!isGroupChat()) return [];
     const ids = new Set();
     mentionPicks.forEach((id, name) => { if (text.includes('@' + name)) ids.add(id); });
-    // haate likhle-o (pura nam) dhori
+    // also catch names typed by hand (the full name)
     if (groupInfo) groupInfo.members.forEach(mem => { if (mem.id !== currentUser.id && text.includes('@' + mem.name)) ids.add(mem.id); });
     return [...ids];
 }
 
-// "@Nam" gulo rongin (je message e mention ache)
+// color the "@Name" mentions (in messages that have them)
 function highlightMentions(span, msg) {
     const names = (msg.mentions || []).map(id => id === currentUser.id ? (currentUser.name) : groupMemberName(id)).filter(n => n && n !== 'Member' && n !== 'You');
     if (!names.length) return;
@@ -4242,7 +4242,7 @@ async function loadGroups() {
 
         if (activeChat && activeChat.isGroup) {
             const g = groups.find(x => x.id === activeChat.id);
-            if (!g) {                                                    // remove kora hoyeche / leave
+            if (!g) {                                                    // removed / left
                 closeChat();
                 showToast('Group', 'You are no longer in this group.');
             } else {
@@ -4288,7 +4288,7 @@ function markGroupRead(groupId) {
     postJSON('/api/groups/' + groupId + '/read', {}).catch(console.error);
 }
 
-// "shudhu admin message dite parbe" setting thakle lekhar jayga bondho
+// close the text box if "only admins can send messages" is on
 function applyComposerPermission() {
     const input = $('messageInput');
     const g = groupInfo && groupInfo.group;
@@ -4375,7 +4375,7 @@ async function leaveGroup(groupId) {
     } catch (err) { console.error(err); }
 }
 
-// ---------- friend bachhar list (create / add members) ----------
+// ---------- friend picker list (create / add members) ----------
 function friendPicker(container, excludeIds, onChange) {
     const chosen = new Set();
     const search = el('input', 'picker-search');
@@ -4483,7 +4483,7 @@ function openAddMembers(groupId, memberIds) {
     box.appendChild(form);
 }
 
-// chhobi Cloudinary te tule URL ferot (group photo)
+// upload the image to Cloudinary and return the URL (group photo)
 async function uploadImageFile(file, label) {
     if (!file.type.startsWith('image/')) throw new Error('Please choose an image file.');
     if (file.size > UPLOAD_LIMIT_MB.image * 1024 * 1024) throw new Error('Image is too large. Max ' + UPLOAD_LIMIT_MB.image + ' MB.');
@@ -4496,7 +4496,7 @@ async function uploadImageFile(file, label) {
     return xhrUpload(sig.uploadUrl, form, item);
 }
 
-// ---------- Group Info (photo, nam, member, admin, setting) ----------
+// ---------- Group Info (photo, name, members, admins, settings) ----------
 async function openGroupInfo(groupId) {
     const box = openModal('Group info');
     const body = el('div', 'profile-view group-info');
@@ -4514,7 +4514,7 @@ async function openGroupInfo(groupId) {
     const canAdd = isAdmin || g.add_permission === 'all';
     if (activeChat && activeChat.isGroup && activeChat.id === groupId) { groupInfo = data; applyComposerPermission(); refreshChatHead(); }
 
-    // ---- photo + nam ----
+    // ---- photo + name ----
     const top = el('div', 'pv-top');
     const photoWrap = el('div', 'avatar-edit');
     photoWrap.appendChild(makeAvatar(g.name, 'xl', g.photo));
@@ -4602,7 +4602,7 @@ async function openGroupInfo(groupId) {
         row.appendChild(info);
         if (m.role === 'admin') row.appendChild(el('span', 'tag admin-tag', 'Admin'));
 
-        // admin der jonno: admin banano / soriye dewa / group theke ber kora
+        // for admins: make admin / remove admin / remove from the group
         if (isAdmin && m.id !== currentUser.id) {
             const items = [];
             if (m.role === 'admin') {
@@ -4622,7 +4622,7 @@ async function openGroupInfo(groupId) {
     });
     body.appendChild(list);
 
-    // ---- Group Admin Permissions (shudhu admin) ----
+    // ---- Group Admin Permissions (admins only) ----
     if (isAdmin) {
         const set = el('div', 'group-settings');
         set.appendChild(el('div', 'count-note', 'Admin settings'));
@@ -4721,8 +4721,8 @@ function lastSeenText(ts) {
     return 'Last seen ' + d.toLocaleDateString([], { day: 'numeric', month: 'short' });
 }
 
-// choto menu (message er ⋯ menu er moto dekhte)
-// menu er lekhar shuru te emoji thakle seta soriye line-icon boshai
+// a small menu (looks like the message ⋯ menu)
+// if a menu label starts with an emoji, replace it with a line icon
 function menuIconFor(text) {
     const t = text.toLowerCase();
     const rules = [
@@ -4779,7 +4779,7 @@ function friendMenuItems(user, relation) {
     return items;
 }
 
-// chat bondho kore khali screen e ferot (remove / block hole)
+// close the chat and go back to the empty screen (after remove / block)
 function closeChat() {
     sendTyping(false);
     stopRecording(true);
@@ -4867,7 +4867,7 @@ async function openProfile(userId) {
     box.appendChild(body);
     try {
         const data = await request('/api/users/' + userId + '/profile');
-        if (!$('modalOverlay')) return;                                  // already bondho kore diyeche
+        if (!$('modalOverlay')) return;                                  // already turned it off
         body.innerHTML = '';
         if (!data.user) { body.appendChild(el('p', 'muted-note', data.message || 'User not found.')); return; }
         const u = data.user;
@@ -4915,7 +4915,7 @@ async function openProfile(userId) {
             body.appendChild(mbox);
         }
 
-        // somporko onujayi button
+        // buttons depending on the relationship
         const actions = el('div', 'pv-actions');
         const btn = (label, cls, fn) => { const b = el('button', 'btn-sm ' + cls, label); b.type = 'button'; b.addEventListener('click', () => fn(b)); actions.appendChild(b); return b; };
         const reopen = (ok) => { if (ok) openProfile(userId); };
@@ -5003,9 +5003,9 @@ function openReport(user) {
 }
 
 // =====================================================
-// FILE SHARING: chhobi, video, voice, PDF, document
+// FILE SHARING: photos, video, voice, PDF, documents
 // =====================================================
-const UPLOAD_LIMIT_MB = { image: 10, video: 50, audio: 10, file: 10 };   // server er sathe mil rekhe
+const UPLOAD_LIMIT_MB = { image: 10, video: 50, audio: 10, file: 10 };   // kept in line with the server
 const KIND_NAME = { image: 'photos', video: 'videos', audio: 'audio', file: 'files' };
 
 function fileKind(file) {
@@ -5050,19 +5050,19 @@ function attachLabel(type, name) {
     return '';
 }
 
-// lekha thakle lekha, nahole file er nam (reply / pin / forward preview er jonno)
+// the text if there is any, otherwise the file name (for reply / pin / forward previews)
 function previewText(m) {
     return m.message || attachLabel(m.attachment_type, m.attachment_name);
 }
 
-// Cloudinary URL e "/upload/" er pore transformation boshano jay: choto kora, format bodlano
+// Cloudinary URLs take transformations after "/upload/": resizing, changing the format
 function cldUrl(url, transform, ext) {
     let u = transform ? url.replace('/upload/', '/upload/' + transform + '/') : url;
     if (ext) u = u.replace(/\.[a-z0-9]+$/i, '') + '.' + ext;
     return u;
 }
 
-// download link: chhobi/video/audio te fl_attachment = browser khulbe na, sorasori save korbe
+// download link: fl_attachment on images/video/audio = the browser saves it instead of opening it
 function downloadUrl(msg) {
     if (msg.attachment_type === 'file') return msg.attachment_url;
     return cldUrl(msg.attachment_url, 'fl_attachment');
@@ -5072,7 +5072,7 @@ function renderAttachment(msg) {
     const type = msg.attachment_type;
     const wrap = el('div', 'att');
 
-    // Sticker: boro 3D chhobi, bubble chhara
+    // Sticker: a big 3D image, no bubble
     if (type === 'sticker') {
         const img = el('img', 'att-sticker');
         img.src = msg.attachment_url;
@@ -5080,12 +5080,12 @@ function renderAttachment(msg) {
         wrap.appendChild(img);
         return wrap;
     }
-    // Location: chhoto map + Google Maps e kholar link
+    // Location: a small map + a link to open it in Google Maps
     if (type === 'location') {
         wrap.appendChild(locationCard(msg.attachment_name));
         return wrap;
     }
-    // GIF: shudhu chhobi (Tenor / GIPHY theke)
+    // GIF: just the image (from Tenor / GIPHY)
     if (type === 'gif') {
         const img = el('img', 'att-gif');
         img.src = msg.attachment_url;
@@ -5098,7 +5098,7 @@ function renderAttachment(msg) {
 
     if (type === 'image') {
         const img = el('img', 'att-img');
-        img.src = cldUrl(msg.attachment_url, 'c_limit,w_600,q_auto,f_auto');    // choto, druto load
+        img.src = cldUrl(msg.attachment_url, 'c_limit,w_600,q_auto,f_auto');    // small, loads fast
         img.alt = msg.attachment_name || 'Photo';
         img.loading = 'lazy';
         img.addEventListener('click', (e) => { e.stopPropagation(); openLightbox(msg); });
@@ -5109,7 +5109,7 @@ function renderAttachment(msg) {
         v.controls = true;
         v.preload = 'metadata';
         v.playsInline = true;
-        v.src = cldUrl(msg.attachment_url, 'q_auto', 'mp4');                  // sob phone e chole
+        v.src = cldUrl(msg.attachment_url, 'q_auto', 'mp4');                  // plays on every phone
         v.poster = cldUrl(msg.attachment_url, 'so_0,c_limit,w_600', 'jpg');
         wrap.appendChild(v);
     } else if (type === 'audio') {
@@ -5118,7 +5118,7 @@ function renderAttachment(msg) {
         const a = document.createElement('audio');
         a.controls = true;
         a.preload = 'none';
-        a.src = cldUrl(msg.attachment_url, null, 'mp3');                      // iPhone o bajate pare
+        a.src = cldUrl(msg.attachment_url, null, 'mp3');                      // iPhone can play it too
         box.appendChild(a);
         wrap.appendChild(box);
     } else {
@@ -5135,7 +5135,7 @@ function renderAttachment(msg) {
         wrap.appendChild(card);
     }
 
-    // sob file e ⬇ Download
+    // ⬇ Download on every file
     const meta = el('div', 'att-meta');
     const parts = [];
     if (type === 'audio' && msg.attachment_duration) parts.push(fmtDuration(msg.attachment_duration));
@@ -5151,7 +5151,7 @@ function renderAttachment(msg) {
     return wrap;
 }
 
-// ---------- Image Preview (boro kore dekha) ----------
+// ---------- Image Preview (view it large) ----------
 function closeLightbox() {
     const lb = $('lightbox');
     if (lb) lb.remove();
@@ -5180,7 +5180,7 @@ function openLightbox(msg) {
     document.body.appendChild(ov);
 }
 
-// ---------- Upload (progress shoho) ----------
+// ---------- Upload (with progress) ----------
 function addUploadItem(name) {
     const tray = $('uploadTray');
     tray.hidden = false;
@@ -5241,22 +5241,22 @@ async function uploadAndSend(file, extra) {
         alert('"' + file.name + '" is too large (' + fmtSize(file.size) + '). Max ' + limit + ' MB for ' + KIND_NAME[kind] + '.');
         return;
     }
-    const target = chatTarget();                    // upload cholar somoy chat bodlaleo thik jaygay jabe
+    const target = chatTarget();                    // goes to the right place even if you switch chats during the upload
     const targetKey = chatKey(activeChat);
     const item = addUploadItem(file.name);
     try {
-        // 1) server theke onumoti-potro (signature)
+        // 1) a permission slip (signature) from the server
         const sig = await postJSON('/api/upload/sign', { kind, size: file.size, name: file.name });
         if (!sig.ok) throw new Error(sig.message || 'Upload not allowed');
         if (item.cancelled) return;
 
-        // 2) browser theke sorasori Cloudinary te
+        // 2) straight from the browser to Cloudinary
         const form = new FormData();
         form.append('file', file);
         Object.entries(sig.fields).forEach(([k, v]) => form.append(k, v));
         const result = await xhrUpload(sig.uploadUrl, form, item);
 
-        // 3) message hisebe pathao
+        // 3) send it as a message
         const attachment = {
             url: result.secure_url,
             public_id: result.public_id,
@@ -5278,7 +5278,7 @@ async function uploadAndSend(file, extra) {
     }
 }
 
-// ekadhik file ek ek kore (je kromey bachhe sei kromey jabe)
+// several files one by one (in the order they were picked)
 async function handleFiles(list) {
     const files = [...(list || [])].slice(0, 10);
     if (!files.length) return;
@@ -5294,7 +5294,7 @@ let recStart = 0;
 let recTimer = null;
 let recStream = null;
 let recCancelled = false;
-const REC_MAX_SEC = 120;                            // 2 minit porjonto
+const REC_MAX_SEC = 120;                            // up to 2 minutes
 
 function showRecordingBar(on) {
     $('recBar').hidden = !on;
@@ -5328,11 +5328,11 @@ async function startRecording() {
     const toChat = chatKey(activeChat);
     recorder.ondataavailable = (e) => { if (e.data && e.data.size) recChunks.push(e.data); };
     recorder.onstop = () => {
-        recStream.getTracks().forEach(t => t.stop());               // mic bondho (lal biduti chole jabe)
+        recStream.getTracks().forEach(t => t.stop());               // turn off the mic (the red dot goes away)
         const secs = Math.round((Date.now() - recStart) / 1000);
         showRecordingBar(false);
         if (recCancelled || secs < 1 || !recChunks.length) return;
-        if (!activeChat || chatKey(activeChat) !== toChat) return;   // onno chat e chole gele pathabo na
+        if (!activeChat || chatKey(activeChat) !== toChat) return;   // do not send if you moved to another chat
         const mime = (recorder.mimeType || type || 'audio/webm').split(';')[0];
         const ext = mime.includes('mp4') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm';
         const file = new File(recChunks, 'voice-' + Date.now() + '.' + ext, { type: mime });
@@ -5364,7 +5364,7 @@ function setupDropAndPaste() {
         chat.classList.remove('drag-over');
         handleFiles(e.dataTransfer.files);
     });
-    // screenshot copy kore Ctrl+V dileo chole jabe
+    // pasting a copied screenshot with Ctrl+V works too
     $('messageInput').addEventListener('paste', (e) => {
         const files = e.clipboardData && e.clipboardData.files;
         if (files && files.length) { e.preventDefault(); handleFiles(files); }
@@ -5375,7 +5375,7 @@ function setupFileSharing() {
     const composer = document.querySelector('.composer');
     const input = $('messageInput');
 
-    // 📎 file bachhai
+    // 📎 pick files
     const picker = el('input');
     picker.type = 'file';
     picker.multiple = true;
@@ -5393,7 +5393,7 @@ function setupFileSharing() {
     });
     composer.insertBefore(attach, input);
 
-    // 📊 poll (shudhu group e dekhabe)
+    // 📊 poll (only shown in groups)
     const pollBtn = iconBtn('tool-btn poll-btn', 'poll', 'Create a poll');
     pollBtn.hidden = true;
     pollBtn.addEventListener('click', () => { if (isGroupChat()) openCreatePoll(activeChat.id); });
@@ -5401,7 +5401,7 @@ function setupFileSharing() {
 
     setupMentions(input);
 
-    // 🎞️ GIF (server e key thakle dekhabe)
+    // 🎞️ GIF (shown if the server has a key)
     const gifBtn = el('button', 'tool-btn gif-btn', 'GIF');
     gifBtn.type = 'button';
     gifBtn.title = 'Send a GIF';
@@ -5416,7 +5416,7 @@ function setupFileSharing() {
     mic.addEventListener('click', startRecording);
     composer.insertBefore(mic, input.nextSibling);
 
-    // recording cholar somoy: 🔴 0:12  ✕  ➤
+    // while recording: 🔴 0:12  ✕  ➤
     const rec = el('div', 'rec-bar');
     rec.id = 'recBar';
     rec.hidden = true;
@@ -5424,7 +5424,7 @@ function setupFileSharing() {
     const t = el('span', 'rec-time', '0:00');
     t.id = 'recTime';
     rec.appendChild(t);
-    // chhoto shobdo-tor (waveform)
+    // small waveform
     const wave = el('span', 'rec-label');
     const bars = el('span', 'rec-wave');
     for (let i = 0; i < 18; i++) bars.appendChild(el('i'));
@@ -5438,7 +5438,7 @@ function setupFileSharing() {
     rec.appendChild(send);
     composer.appendChild(rec);
 
-    // upload progress dekhano jayga (composer er upore)
+    // where upload progress is shown (above the composer)
     const tray = el('div', 'upload-tray');
     tray.id = 'uploadTray';
     tray.hidden = true;
@@ -5452,14 +5452,14 @@ function convoUrl(params) {
     return base + '?' + new URLSearchParams(params);
 }
 
-// protita message er "chhap": notun, seen, edit, unsend, pin, reaction - je kono bodlale key bodlabe
+// each message's "fingerprint": new, seen, edit, unsend, pin, reaction - any change changes the key
 function messagesKey(msgs) {
     return msgs.map(m => [m.id, m.is_read, m.seen_count === undefined ? '' : m.seen_count, m.deleted_at ? 1 : 0, m.edited_at || '', m.pinned_at || '', m.saved ? 1 : 0,
         m.poll ? m.poll.counts.join(',') + (m.poll.closed ? 'c' : '') + m.poll.mine.join('') : '',
         (m.reactions || []).map(r => r.user_id + r.reaction).join(',')].join('/')).join('|');
 }
 
-// prothombar: shesh 50 ta. Porer bar: ja load kora ache (oldest theke) shudhu tar notun obostha
+// first time: the last 50. After that: only the new state of what is already loaded (from the oldest)
 async function loadMessages(force) {
     if (!activeChat) return;
     const key0 = chatKey(activeChat);
@@ -5469,7 +5469,7 @@ async function loadMessages(force) {
     try {
         const data = await request(convoUrl(params));
         if (!activeChat || chatKey(activeChat) !== key0) return;    // user switched chat meanwhile
-        if (!data.messages) return;                                 // error / group theke ber hoye gechhi
+        if (!data.messages) return;                                 // error / I have left the group
         if (first) hasMoreOlder = !!data.has_more;
 
         const msgs = data.messages;
@@ -5478,7 +5478,7 @@ async function loadMessages(force) {
         if (!force && key === lastMsgKey) return;                   // nothing new
         lastMsgKey = key;
         if (first && openUnreadCount > 0) {
-            // shesh N ta "onner" message er prothom tar upore "N unread messages"
+            // "N unread messages" above the first of the last N messages from others
             const others = msgs.filter(m => m.sender_id !== currentUser.id && !m.is_system);
             const n = Math.min(openUnreadCount, others.length);
             const target = others[others.length - n];
@@ -5491,7 +5491,7 @@ async function loadMessages(force) {
         currentMsgs = msgs;
         pinnedList = data.pinned || [];
         renderPinnedBar();
-        // niche na thakle notun asha message gona (Jump to latest er songkhya)
+        // if not at the bottom, count newly arrived messages (the Jump to latest number)
         if (!first && !force && !isNearBottom()) {
             newWhileAway += msgs.filter(m => m.id > prevLast && m.sender_id !== currentUser.id).length;
         }
@@ -5500,7 +5500,7 @@ async function loadMessages(force) {
     } catch (err) { console.error(err); }
 }
 
-// upore scroll korle ager 50 ta
+// the previous 50 when scrolling up
 async function loadOlder() {
     if (!activeChat || loadingOlder || !hasMoreOlder || !currentMsgs.length) return false;
     loadingOlder = true;
@@ -5513,13 +5513,13 @@ async function loadOlder() {
         hasMoreOlder = !!data.has_more;
         currentMsgs = data.messages.concat(currentMsgs);
         lastMsgKey = messagesKey(currentMsgs) + '#' + JSON.stringify(pinnedList);
-        renderMessages('keep');                                     // je message dekhchhilen sekhanei thakbe
+        renderMessages('keep');                                     // stays on the message you were looking at
         return true;
     } catch (err) { console.error(err); return false; }
     finally { loadingOlder = false; }
 }
 
-// id wala message ta load na thakle upore load korte thaki (reply / pin / search e jump er jonno)
+// keep loading older messages until the message with this id is loaded (to jump for reply / pin / search)
 async function ensureLoaded(id) {
     let tries = 0;
     while (activeChat && currentMsgs.length && id < currentMsgs[0].id && hasMoreOlder && tries < 60) {
@@ -5529,7 +5529,7 @@ async function ensureLoaded(id) {
     }
 }
 
-// mode: 'bottom' = niche jao, 'auto' = niche thakle niche, 'keep' = upore notun ashleo eki jaygay thako
+// mode: 'bottom' = go to the bottom, 'auto' = stay at the bottom if already there, 'keep' = stay in place even when older ones load above
 function renderMessages(mode) {
     const box = $('messageContainer');
     const msgs = currentMsgs;
@@ -5543,7 +5543,7 @@ function renderMessages(mode) {
         return;
     }
 
-    // shobar upore: aro purono ache (scroll / button) na hole shuru
+    // at the very top: more older messages (scroll / button), otherwise the start
     if (hasMoreOlder) {
         const more = el('button', 'older-loader', '⬆ Load older messages');
         more.type = 'button';
@@ -5572,13 +5572,13 @@ function renderMessages(mode) {
         }
         const isMe = msg.sender_id === currentUser.id;
 
-        // group: "Rahim added Karim" - majhe chhoto lekha
+        // group: "Rahim added Karim" - small text in the middle
         if (msg.is_system) {
             box.appendChild(el('div', 'sys-msg', (isMe ? 'You' : (msg.sender_name || 'Someone')) + ' ' + msg.message));
             lastSender = null;
             return;
         }
-        // group: onner message er upore nam (por por eki manush hole ekbar)
+        // group: the name above other people's messages (once for consecutive messages from the same person)
         if (inGroup && !isMe && lastSender !== msg.sender_id) {
             const label = el('div', 'sender-label');
             label.appendChild(makeAvatar(msg.sender_name || '?', 'tiny', msg.sender_avatar));
@@ -5600,7 +5600,7 @@ function renderMessages(mode) {
             }
             if (msg.message) {
                 const text = el('span', 'msg-text');
-                text.dataset.raw = msg.message;                 // search er jonno asol lekha
+                text.dataset.raw = msg.message;                 // the real text, for search
                 if (msg.poll) {
                     bubble.classList.add('has-poll');
                     bubble.appendChild(renderPoll(msg));
@@ -5617,13 +5617,13 @@ function renderMessages(mode) {
         const pinMark = (msg.expires_at ? '⏳ ' : '') + (msg.saved && !msg.deleted_at ? '⭐ ' : '') + (msg.pinned_at && !msg.deleted_at ? '📌 ' : '');
         const time = el('span', 'time', isNaN(when) ? '' : pinMark + edited + fmtTime(when));
         if (isMe && !inGroup) time.appendChild(el('i', 'tick' + (msg.is_read ? ' seen' : ''), msg.is_read ? ' ✓✓' : ' ✓'));
-        // group: koto jon dekhechhe (👁 2)
+        // group: how many have seen it (👁 2)
         if (isMe && inGroup && !msg.deleted_at && msg.seen_count !== null && msg.seen_count !== undefined) {
             const all = msg.member_count && msg.seen_count >= msg.member_count;
             time.appendChild(el('i', 'tick group-seen' + (msg.seen_count ? ' seen' : ''), msg.seen_count ? ' 👁 ' + (all ? 'all' : msg.seen_count) : ' ✓'));
         }
         bubble.appendChild(time);
-        // lekhay link thakle preview card (time er upore)
+        // preview card if the text has a link (above the time)
         const link = !msg.deleted_at && !msg.attachment_url && firstLink(msg.message);
         if (link) { bubble.classList.add('has-link'); attachLinkPreview(bubble, link, msg.id); }
         if (!msg.deleted_at && msg.reactions && msg.reactions.length) {
@@ -5638,16 +5638,16 @@ function renderMessages(mode) {
         box.appendChild(bubble);
     });
 
-    // prothombar khule na-porha thakle "N unread" dag e niye jai
+    // on first open with unread messages, jump to the "N unread" marker
     if (mode === 'bottom' && pendingDividerScroll && $('unreadDivider')) {
         pendingDividerScroll = false;
         box.scrollTop = Math.max(0, $('unreadDivider').offsetTop - 60);
     }
     else if (mode === 'bottom' || (mode === 'auto' && nearBottom)) box.scrollTop = box.scrollHeight;
-    else if (mode === 'keep') box.scrollTop = box.scrollHeight - oldHeight + oldTop;   // upore jog holo, chokher message sore jabe na
+    else if (mode === 'keep') box.scrollTop = box.scrollHeight - oldHeight + oldTop;   // added above, so the message in view does not move
     else box.scrollTop = oldTop;
-    if (searchQ) applySearch();                                     // notun message ashleo highlight thakbe
-    // screen bhorar moto message na thakle (scroll hoy na) aro purono ene dao
+    if (searchQ) applySearch();                                     // keep the highlight even when new messages arrive
+    // if there are not enough messages to fill the screen (no scrolling), load older ones
     if (hasMoreOlder && box.scrollHeight <= box.clientHeight + 10) setTimeout(loadOlder, 0);
 }
 
@@ -5657,7 +5657,7 @@ async function sendMessage() {
     if (!message || !activeChat) return;
 
     try {
-        // Edit mode: notun message na, purono ta bodlao
+        // Edit mode: change the old message instead of sending a new one
         if (composeMode && composeMode.type === 'edit') {
             const msg = composeMode.msg;
             if (message !== msg.message) {
@@ -5689,7 +5689,7 @@ async function sendMessage() {
 
 // ---------- realtime (Socket.IO) ----------
 function connectSocket() {
-    // io undefined = socket.io script load hoy ni -> purono polling diye cholbe
+    // io undefined = the socket.io script did not load -> fall back to old-style polling
     if (typeof io !== 'function') { console.warn('Socket.IO not loaded, using polling'); return; }
 
     socket = io(API || undefined, { auth: { token: currentUser.token } });
@@ -5697,7 +5697,7 @@ function connectSocket() {
 
     socket.on('connect', () => {
         socketUp = true;
-        // disconnect thakar somoy ja miss hoyeche
+        // whatever was missed while disconnected
         loadUnread(); loadPending(); loadFriends(); loadGroups();
         if (activeChat) loadMessages(true);
     });
@@ -5722,16 +5722,16 @@ function connectSocket() {
 
     socket.on('message:new', () => {
         loadUnread();                                   // unseen count + notification
-        if (activeChat) loadMessages(false);            // khola chat e sathe sathe dekhabe
+        if (activeChat) loadMessages(false);            // show it in the open chat right away
     });
 
-    // unsend / delete hole: unseen count + khola chat abar draw
+    // after unsend / delete: redraw the unseen count + the open chat
     socket.on('message:changed', (d) => {
         if (d && d.group_id) loadGroups(); else loadUnread();
         if (activeChat) loadMessages(false);
     });
 
-    // group e notun message
+    // new message in a group
     socket.on('group:message', (d) => {
         const open = activeChat && activeChat.isGroup && activeChat.id === d.group_id;
         if (open) {
@@ -5748,7 +5748,7 @@ function connectSocket() {
 
     socket.on('chat-settings:changed', loadChatSettings);
     socket.on('statuses:changed', loadStatuses);
-    // onno device theke ei session bondho kora hoyeche (ba account ban)
+    // this session was closed from another device (or the account was banned)
     socket.on('session:revoked', () => {
         localStorage.removeItem('user');
         alert('You were logged out from this device.');
@@ -5759,12 +5759,12 @@ function connectSocket() {
         if ((d.type === 'g' && activeChat.isGroup && activeChat.id === d.id) || (d.type === 'u' && !activeChat.isGroup)) loadChatTimer();
     });
     socket.on('statuses:viewed', loadStatuses);
-    // group e keu porle "Seen by" update
+    // someone read a group message: update "Seen by"
     socket.on('group:read', (d) => {
         if (activeChat && activeChat.isGroup && activeChat.id === d.group_id) loadMessages(false);
     });
 
-    // group er nam / member / setting bodlale
+    // group name / members / settings changed
     socket.on('groups:changed', (d) => {
         loadGroups();
         if (activeChat && activeChat.isGroup && d && activeChat.id === d.group_id) {
@@ -5781,7 +5781,7 @@ function connectSocket() {
         if (d.group_id) { onGroupTyping(d); return; }
         if (d.typing) {
             clearTimeout(typingFrom[d.from]);
-            typingFrom[d.from] = setTimeout(() => clearTyping(d.from), 4000);   // backup: 4 sec por nijei bondho
+            typingFrom[d.from] = setTimeout(() => clearTyping(d.from), 4000);   // backup: stops by itself after 4 sec
         } else {
             clearTyping(d.from);
             return;
@@ -5814,7 +5814,7 @@ function refreshChatHead() {
     }
     const typing = !!typingFrom[activeChat.id];
     const isOn = online.has(activeChat.id);
-    const fresh = friends.find(f => f.id === activeChat.id) || activeChat;     // notun last_seen
+    const fresh = friends.find(f => f.id === activeChat.id) || activeChat;     // new last_seen
     const base = typing ? 'typing...' : (isOn ? 'Online' : (lastSeenText(fresh.last_seen_at) || (fresh.username ? '@' + fresh.username : fresh.email) || ''));
     sub.textContent = (!typing && chatTimerSec ? '⏳ ' + timerText(chatTimerSec) + ' · ' : '') + base;
     sub.className = typing ? 'typing-now' : (isOn ? 'online-now' : '');
@@ -5832,7 +5832,7 @@ function refreshPresenceUI() {
     else if (activeTab === 'friends') renderPane();
 }
 
-// nijer typing: shurute true, thamle 2 sec por false
+// my own typing: true at the start, false 2 sec after stopping
 function sendTyping(on) {
     if (!socket || !socketUp || !activeChat) return;
     clearTimeout(myTypingTimer);
@@ -5861,7 +5861,7 @@ async function loadUnread() {
         const next = {};
 
         list.forEach(u => {
-            if (chatOpenNow(u.sender_id)) {          // jar chat khola ache take dekhano holo -> seen
+            if (chatOpenNow(u.sender_id)) {          // the person whose chat is open has seen it -> seen
                 loadMessages(false);
                 markRead(u.sender_id);
                 lastNotified[u.sender_id] = Math.max(lastNotified[u.sender_id] || 0, u.last_id);
@@ -5894,7 +5894,7 @@ function markRead(friendId) {
 }
 
 function updateBadges() {
-    // mute / archive kora chat er unread mot songkhyay dhori na
+    // unread from muted / archived chats is not counted in the total
     const skip = (key) => { const x = chatSettings[key] || {}; return x.archived || x.muted; };
     const total = Object.entries(unread).reduce((n, [id, u]) => n + (skip('u' + id) ? 0 : u.count), 0) +
         groups.reduce((n, g) => n + (isActive({ isGroup: true, id: g.id }) || g.muted || skip('g' + g.id) ? 0 : (g.unread || 0)), 0);
@@ -5935,7 +5935,7 @@ function showToast(title, text, onClick) {
 }
 
 function beep() {
-    if (prefs.sound === false) return;          // Settings > Notifications > Message sound bondho
+    if (prefs.sound === false) return;          // Settings > Notifications > Message sound off
     try {
         audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
         const now = audioCtx.currentTime;
@@ -5950,7 +5950,7 @@ function beep() {
     } catch (e) {}
 }
 
-// ---------- run (file-er ekdom shesh-e thakte hobe) ----------
+// ---------- run (must stay at the very end of the file) ----------
 if (!currentUser || !currentUser.token) {
     localStorage.removeItem('user');
     alert('Please login first!');
