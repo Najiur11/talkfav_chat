@@ -88,7 +88,7 @@
 <details>
 <summary><b>Account, privacy & security</b></summary>
 
-- Email/password and Google sign-in, password reset by email code
+- Email/password and Google sign-in, email verification code on first login, password reset by email code
 - Two-step verification with authenticator apps and one-time backup codes
 - Email + push alert when the account is used on a new device
 - Active sessions: see devices and log out remotely
@@ -163,6 +163,7 @@ Tables are created automatically on the first start.
 | `BREVO_API_KEY`, `MAIL_FROM` | | Password reset and login alert emails |
 | `GIPHY_API_KEY` | | GIF search |
 | `ADMIN_EMAILS` | | Comma-separated emails that get the admin panel |
+| `TRUST_PROXY` | | How many proxies sit in front of the app (default `1`). Needed for correct rate limiting; check it at `/api/admin/my-ip` |
 
 Features whose keys are missing are turned off gracefully; the server prints a warning.
 
@@ -200,7 +201,9 @@ The API tests start the real server against an empty database and cover registra
 - Passwords are hashed with bcrypt; sessions are server-side and can be revoked.
 - Two-step verification uses RFC 6238 TOTP with backup codes stored as hashes.
 - Link previews block private, loopback and cloud-metadata addresses (SSRF) and re-check every redirect.
-- Rate limits protect login, registration, verification codes, previews and searches.
+- Rate limits protect login, registration, verification codes, previews and searches. They use the real client IP (`trust proxy`), so a forged `X-Forwarded-For` header cannot get around them.
+- New accounts must confirm their email with a code before they can sign in; admin rights need a confirmed email.
+- Other people's email addresses are never shown in search results or friend requests.
 - Security headers: `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, HSTS; CORS limited to the app's own origins.
 - Database backups are encrypted with AES-256 before leaving the server. See [docs/BACKUP.md](docs/BACKUP.md).
 
