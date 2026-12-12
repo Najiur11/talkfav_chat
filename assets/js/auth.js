@@ -105,6 +105,78 @@
         setTimeout(() => $('tfCode').focus(), 50);
     }
 
+    // ---------- Email jachai (notun account er prothom login) ----------
+    function showVerifyEmail(ticket, email, remember) {
+        const card = $('authCard');
+        const loginForm = $('loginForm');
+        if (loginForm) loginForm.hidden = true;
+        card.querySelectorAll('.divider, .social-row, .signup-text, .not-you').forEach(x => { x.hidden = true; });
+        const title = $('cardTitle'), sub = $('formSub');
+        if (title) title.innerHTML = 'Check your <span class="gradient-text">email</span>';
+        if (sub) sub.textContent = 'We sent a 6-digit code to ' + (email || 'your email') + '. Enter it to confirm it is yours.';
+        const av = $('avatarIn');
+        if (av) av.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7 8 6 8-6"/></svg>';
+
+        let form = $('verifyForm');
+        if (!form) {
+            form = document.createElement('form');
+            form.id = 'verifyForm';
+            form.noValidate = true;
+            form.innerHTML = `
+              <div class="form-alert" id="vfAlert" role="alert" hidden></div>
+              <div class="input-group">
+                <div class="field">
+                  <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7 8 6 8-6"/></svg>
+                  <input type="text" id="vfCode" placeholder=" " inputmode="numeric" autocomplete="one-time-code" maxlength="6" class="code-input">
+                  <label class="float-label" for="vfCode">6-digit code</label>
+                </div>
+                <span class="field-error" id="vfCodeError" aria-live="polite"></span>
+              </div>
+              <button type="submit" class="btn-submit"><span class="label">Confirm</span><span class="spinner" aria-hidden="true"></span><svg class="done" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5 10 17 19 7"/></svg></button>
+              <p class="signup-text tf-links"><button type="button" class="link-like" id="vfResend">Send a new code</button><br><a href="index.html">Back to login</a></p>`;
+            card.appendChild(form);
+            const note = (msg, ok) => { const a = $('vfAlert'); a.hidden = !msg; a.className = 'form-alert ' + (ok ? 'ok' : 'error'); a.textContent = msg || ''; };
+            $('vfResend').addEventListener('click', async () => {
+                const b = $('vfResend');
+                b.disabled = true;
+                try {
+                    const r = await postJSON('/api/auth/verify-email/resend', { ticket: form.dataset.ticket });
+                    if (r.expired) { note(r.message); setTimeout(() => location.reload(), 1800); return; }
+                    note(r.message || (r.ok ? 'A new code was sent.' : 'Could not send the code.'), r.ok);
+                } catch (e) { note('Could not reach the server. Try again.'); }
+                setTimeout(() => { b.disabled = false; }, 30000);
+            });
+            form.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const code = $('vfCode').value.trim();
+                setError('vfCode', '');
+                note('');
+                if (!/^\d{6}$/.test(code)) { setError('vfCode', 'Please enter the 6-digit code.'); shake(); return; }
+                const btn = form.querySelector('.btn-submit');
+                btnState(btn, 'loading');
+                try {
+                    const r = await postJSON('/api/auth/verify-email', { ticket: form.dataset.ticket, code });
+                    if (r.ok && r.need_2fa) { btnState(btn, null); form.hidden = true; showTwoFactor(r.ticket, form.dataset.remember === '1'); return; }
+                    if (!r.ok || !r.user) {
+                        btnState(btn, null);
+                        if (r.expired) { note(r.message); setTimeout(() => location.reload(), 1800); return; }
+                        setError('vfCode', r.message || 'Wrong code.');
+                        $('vfCode').select();
+                        shake();
+                        return;
+                    }
+                    finishLogin(r.user, form.dataset.remember === '1');
+                    btnState(btn, 'success');
+                    setTimeout(() => { location.href = 'dashboard.html'; }, reduce ? 0 : 700);
+                } catch (err) { btnState(btn, null); setError('vfCode', 'Could not reach the server. Try again.'); shake(); }
+            });
+        }
+        form.dataset.ticket = ticket;
+        form.dataset.remember = remember ? '1' : '0';
+        form.hidden = false;
+        setTimeout(() => $('vfCode').focus(), 50);
+    }
+
     // aage thekei login kora thakle sorasori dashboard
     try {
         const u = JSON.parse(localStorage.getItem('user') || 'null');
@@ -206,7 +278,7 @@
             const last = JSON.parse(localStorage.getItem('tf_last') || 'null');
             if (fromRegister) {
                 $('email').value = fromRegister;
-                showAlert('Your account is ready. Log in with your new password.', true);
+                showAlert('Your account is ready. Log in with your new password. The first time, we will email you a code to confirm your address.', true);
                 $('password').focus();
             } else if (last && last.email) {
                 const first = String(last.name || '').split(' ')[0] || 'there';
@@ -256,6 +328,7 @@
             try {
                 const r = await postJSON('/api/login', { email, password });
                 if (r.ok && r.need_2fa) { btnState(btn, null); showTwoFactor(r.ticket, $('remember').checked); return; }
+                if (r.ok && r.need_verify) { btnState(btn, null); showVerifyEmail(r.ticket, r.email, $('remember').checked); return; }
                 if (!r.ok || !r.user) {
                     btnState(btn, null);
                     if (r.field) setError(r.field, r.message);

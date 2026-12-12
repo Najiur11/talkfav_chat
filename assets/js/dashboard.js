@@ -840,7 +840,7 @@ function drawSearchResults(container, searched) {
         item.appendChild(av);
         const info = el('div', 'item-body clickable');
         info.appendChild(el('strong', '', user.name));
-        info.appendChild(el('small', '', user.email));
+        info.appendChild(el('small', '', user.username ? '@' + user.username : (user.country || '')));
         info.addEventListener('click', () => openProfile(user.id));
         item.appendChild(info);
 
@@ -933,7 +933,7 @@ function renderRequests(body) {
             item.appendChild(av);
             const info = el('div', 'item-body clickable');
             info.appendChild(el('strong', '', r.name));
-            info.appendChild(el('small', '', r.email || ''));
+            info.appendChild(el('small', '', r.username ? '@' + r.username : ''));
             info.addEventListener('click', () => openProfile(r.sender_id));
             item.appendChild(info);
 

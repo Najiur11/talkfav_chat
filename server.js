@@ -16,6 +16,10 @@ try { webpush = require('web-push'); } catch (e) { webpush = null; }
 require('dotenv').config();
 
 const app = express();
+// Render er moto host e app ekta proxy-r pichone chole. Kotogulo proxy (hop) ache seta bolle
+// Express ashol user er IP (req.ip) ber kore; keu nijer banano X-Forwarded-For pathaleo bokha banate parbe na.
+// .env: TRUST_PROXY=koyta hop (default 1). Thik sonkha dekhte admin hoye /api/admin/my-ip kholo.
+app.set('trust proxy', Math.max(0, parseInt(process.env.TRUST_PROXY || '1', 10) || 0));
 const server = http.createServer(app);                       // express + socket.io ek-i server e
 // kon kon site theke API / socket use kora jabe (nijer site + localhost). .env e ALLOWED_ORIGINS diye aro deya jay
 const ALLOWED_ORIGINS = ['http://localhost:3000', 'https://talkfav-chat.onrender.com']
@@ -56,7 +60,8 @@ function rateLimit({ name, windowMs, max, key, message }) {
         next();
     };
 }
-const clientIp = (req) => String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+// user er IP: shudhu Express er req.ip (trust proxy setting mene). X-Forwarded-For er prothom ta user nijei bananote pare, tai seta na
+const clientIp = (req) => String(req.ip || (req.socket && req.socket.remoteAddress) || '').replace(/^::ffff:/, '');
 // purono bucket muche felo (memory jeno na bhore)
 setInterval(() => { const now = Date.now(); for (const [k, b] of rateBuckets) if (now - b.start > 60 * 60 * 1000) rateBuckets.delete(k); }, 10 * 60 * 1000);
 
@@ -196,7 +201,7 @@ async function authToken(token) {
 
 async function createSession(userId, req) {
     const sid = crypto.randomBytes(16).toString('hex');
-    const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim().slice(0, 60);
+    const ip = clientIp(req).slice(0, 60);
     await db.query('INSERT INTO sessions (id, user_id, user_agent, ip) VALUES ($1, $2, $3, $4)',
         [sid, userId, String(req.headers['user-agent'] || '').slice(0, 300), ip]);
     return signToken(userId, sid);
@@ -887,6 +892,18 @@ async function setupDatabase() {
             attempts INT NOT NULL DEFAULT 0
         )`);
     await db.query('ALTER TABLE user_reports ADD COLUMN IF NOT EXISTS resolved BOOLEAN NOT NULL DEFAULT FALSE');
+
+    // Email jachai: notun account er email ta ashol-e tar kina (code diye). Age theke thaka account gulo "jachai kora" dhora hoy
+    await db.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT TRUE');
+    await db.query('ALTER TABLE users ALTER COLUMN email_verified SET DEFAULT FALSE');
+    await db.query(`
+        CREATE TABLE IF NOT EXISTS email_verifications (
+            user_id INT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+            code_hash TEXT NOT NULL,
+            expires_at TIMESTAMPTZ NOT NULL,
+            sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            attempts INT NOT NULL DEFAULT 0
+        )`);
     // Scheduled messages
     await db.query(`
         CREATE TABLE IF NOT EXISTS scheduled_messages (
@@ -957,7 +974,8 @@ async function setupDatabase() {
 // ==========================================
 // Login check: register/login chhara sob /api e token lagbe
 // ==========================================
-const PUBLIC_API = ['/register', '/login', '/config', '/auth/google', '/auth/forgot', '/auth/reset', '/auth/2fa', '/logs/client', '/auth/demo'];
+const PUBLIC_API = ['/register', '/login', '/config', '/auth/google', '/auth/forgot', '/auth/reset', '/auth/2fa', '/logs/client', '/auth/demo',
+    '/auth/verify-email', '/auth/verify-email/resend'];
 app.use('/api', async (req, res, next) => {
     if (PUBLIC_API.includes(req.path)) return next();
     const header = req.headers.authorization || '';
@@ -966,6 +984,17 @@ app.use('/api', async (req, res, next) => {
         if (!a) return res.status(401).json({ message: 'Please login again.' });
         req.userId = a.uid;
         req.sessionId = a.sid;
+        next();
+    } catch (e) { res.status(500).json({ message: 'Server error. Please try again.' }); }
+});
+
+// Demo account sobai mile use kore: nam/chhobi/username bodlano, file upload, status deya bondho
+// (nahole ekjon visitor er rakha jinish porer visitor ra dekhto)
+const DEMO_BLOCKED = ['/users/profile', '/users/avatar', '/users/cover', '/upload/sign', '/statuses'];
+app.use('/api', async (req, res, next) => {
+    if (req.method !== 'POST' || !req.userId || !DEMO_BLOCKED.includes(req.path)) return next();
+    try {
+        if (await isDemoUser(req.userId)) return res.status(403).json({ message: 'This is not available in the demo account. Create a free account to try it.' });
         next();
     } catch (e) { res.status(500).json({ message: 'Server error. Please try again.' }); }
 });
@@ -1035,6 +1064,19 @@ app.post('/api/login', limitLoginIp, limitLogin, handle(async (req, res) => {
     if (!isMatch) return res.status(400).json({ message: 'Wrong password. Please try again.', field: 'password' });
     if (user.banned) return res.status(403).json({ message: 'This account has been suspended.' });
 
+    // email ekhono jachai hoyni: email e code pathai, code dile tarpor login
+    if (!user.email_verified) {
+        if (!mailReady) {
+            // email pathanor setup nai (local e chalano): jachai chhara-i cholbe
+            await db.query('UPDATE users SET email_verified = TRUE WHERE id = $1', [user.id]);
+        } else {
+            try { await sendVerifyCode(user, false); }
+            catch (e) { console.error('verify mail failed:', e.message); return res.status(502).json({ message: 'Could not send the verification email. Please try again later.' }); }
+            return res.status(200).json({ need_verify: true, ticket: signTicket(user.id, 'verify'), email: user.email,
+                message: 'We sent a 6-digit code to your email. Enter it to finish signing in.' });
+        }
+    }
+
     res.status(200).json(await loginResult(user, req));
 }));
 
@@ -1049,7 +1091,7 @@ app.get('/api/users/search', handle(async (req, res) => {
     // relation: friend / sent (ami pathiyechi) / received (se pathiyechhe) / none
     // block kora (je kono dik theke) manush search e ashbe na
     const { rows } = await db.query(`
-        SELECT u.id, u.name, u.email, u.country, u.username,
+        SELECT u.id, u.name, u.country, u.username,
                CASE WHEN u.avatar_visibility = 'friends' AND COALESCE(fr.status, '') <> 'accepted' THEN NULL ELSE u.avatar END AS avatar,
                CASE WHEN fr.status = 'accepted' THEN 'friend'
                     WHEN fr.status = 'pending' AND fr.sender_id = $2 THEN 'sent'
@@ -1059,12 +1101,13 @@ app.get('/api/users/search', handle(async (req, res) => {
         FROM users u
         LEFT JOIN friend_requests fr
                ON (fr.sender_id = $2 AND fr.receiver_id = u.id) OR (fr.sender_id = u.id AND fr.receiver_id = $2)
-        WHERE (u.name ILIKE $1 OR u.email ILIKE $1 OR u.username ILIKE $1) AND u.id <> $2 AND NOT u.banned
+        WHERE (u.name ILIKE $1 OR u.username ILIKE $1 OR LOWER(u.email) = $3) AND u.id <> $2 AND NOT u.banned
           AND NOT EXISTS (
               SELECT 1 FROM user_blocks b
               WHERE (b.blocker_id = $2 AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = $2))
         ORDER BY u.name LIMIT 30
-    `, ['%' + query + '%', req.userId]);
+    `, ['%' + query.replace(/[\\%_]/g, '\\$&') + '%', req.userId, query.toLowerCase()]);
+    // email kauke dekhai na; email diye khujle shudhu puro email hubohu mille pawa jay
     res.status(200).json({ users: rows });
 }));
 
@@ -1102,7 +1145,7 @@ app.post('/api/friend-request/send', handle(async (req, res) => {
 app.get('/api/friend-request/pending/:userId', handle(async (req, res) => {
     if (!sameUser(req, res, req.params.userId)) return;
     const { rows } = await db.query(`
-        SELECT fr.id AS request_id, u.id AS sender_id, u.name, u.email, u.avatar
+        SELECT fr.id AS request_id, u.id AS sender_id, u.name, u.username, u.avatar
         FROM friend_requests fr
         JOIN users u ON fr.sender_id = u.id
         WHERE fr.receiver_id = $1 AND fr.status = 'pending'
@@ -1144,7 +1187,7 @@ app.get('/api/friends/:userId', handle(async (req, res) => {
 app.get('/api/friend-request/sent/:userId', handle(async (req, res) => {
     if (!sameUser(req, res, req.params.userId)) return;
     const { rows } = await db.query(`
-        SELECT fr.id AS request_id, u.id AS receiver_id, u.name, u.email, u.avatar
+        SELECT fr.id AS request_id, u.id AS receiver_id, u.name, u.username, u.avatar
         FROM friend_requests fr
         JOIN users u ON fr.receiver_id = u.id
         WHERE fr.sender_id = $1 AND fr.status = 'pending'
@@ -2080,10 +2123,18 @@ app.post('/api/auth/google', limitLoginIp, handle(async (req, res) => {
     if (user && user.banned) return res.status(403).json({ message: 'This account has been suspended.' });
     if (user) {
         if (!user.google_id) await db.query('UPDATE users SET google_id = $1 WHERE id = $2', [info.sub, user.id]);
+        if (!user.email_verified) {
+            // email ta jachai chhara khola hoyechhilo: onno keu agei ei email diye account khule rakhte pare.
+            // Google proman dilo email ta ei manusher, tai purono password + sob login batil
+            const randomPass = await bcrypt.hash(crypto.randomBytes(24).toString('hex'), 10);
+            await db.query('UPDATE users SET email_verified = TRUE, password = $1, password_set = FALSE, totp_enabled = FALSE WHERE id = $2', [randomPass, user.id]);
+            await revokeSessions(user.id);
+            user = (await db.query('SELECT * FROM users WHERE id = $1', [user.id])).rows[0];
+        }
     } else {
         const randomPass = await bcrypt.hash(crypto.randomBytes(24).toString('hex'), 10);   // password diye login kora jabe na
         const ins = await db.query(
-            'INSERT INTO users (name, email, phone, password, google_id, avatar, password_set) VALUES ($1, $2, $3, $4, $5, $6, FALSE) RETURNING *',
+            'INSERT INTO users (name, email, phone, password, google_id, avatar, password_set, email_verified) VALUES ($1, $2, $3, $4, $5, $6, FALSE, TRUE) RETURNING *',
             [name, email, '', randomPass, info.sub, /^https:\/\//.test(info.picture || '') ? info.picture : null]
         );
         user = ins.rows[0];
@@ -2755,7 +2806,7 @@ const codeHash = (userId, code) => crypto.createHash('sha256').update(userId + '
 
 app.post('/api/auth/forgot', handle(async (req, res) => {
     if (!mailReady) return res.status(503).json({ message: 'Password reset by email is not set up yet.' });
-    const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+    const ip = clientIp(req);
     const now = Date.now();
     const r = forgotRate.get(ip) || { count: 0, start: now };
     if (now - r.start > 15 * 60 * 1000) { r.count = 0; r.start = now; }
@@ -2802,10 +2853,73 @@ app.post('/api/auth/reset', handle(async (req, res) => {
         await db.query('UPDATE password_resets SET attempts = attempts + 1 WHERE user_id = $1', [user.id]);
         return res.status(400).json({ message: 'Wrong code. ' + Math.max(0, 4 - row.attempts) + ' tries left.' });
     }
-    await db.query('UPDATE users SET password = $1, password_set = TRUE WHERE id = $2', [await bcrypt.hash(password, 10), user.id]);
+    // code email e gechhilo, tai email ta-o jachai holo
+    await db.query('UPDATE users SET password = $1, password_set = TRUE, email_verified = TRUE WHERE id = $2', [await bcrypt.hash(password, 10), user.id]);
     await db.query('DELETE FROM password_resets WHERE user_id = $1', [user.id]);
     await revokeSessions(user.id);                                   // sob device theke logout
     res.status(200).json({ ok: true, message: 'Password changed. Please log in with your new password.' });
+}));
+
+// ==========================================
+// 21b. EMAIL JACHAI (notun account): login er somoy email e 6 sonkhar code
+// ==========================================
+const limitVerify = rateLimit({ name: 'verify', windowMs: 15 * 60 * 1000, max: 15, message: 'Too many code attempts.', key: clientIp });
+
+// force = false hole: 1 minit er moddhe age pathano code thakle abar pathai na (email spam na hoy)
+async function sendVerifyCode(user, force) {
+    const old = (await db.query('SELECT sent_at, expires_at FROM email_verifications WHERE user_id = $1', [user.id])).rows[0];
+    if (old && new Date(old.expires_at) > new Date() && Date.now() - new Date(old.sent_at).getTime() < 60 * 1000) {
+        if (force) { const e = new Error('wait'); e.wait = true; throw e; }
+        return;
+    }
+    const code = String(crypto.randomInt(100000, 1000000));
+    await db.query(`
+        INSERT INTO email_verifications (user_id, code_hash, expires_at, sent_at, attempts) VALUES ($1, $2, NOW() + INTERVAL '15 minutes', NOW(), 0)
+        ON CONFLICT (user_id) DO UPDATE SET code_hash = EXCLUDED.code_hash, expires_at = EXCLUDED.expires_at, sent_at = NOW(), attempts = 0
+    `, [user.id, codeHash(user.id, 'verify:' + code)]);
+    await sendMail(user.email, 'Confirm your TalkFav email',
+        `<div style="font-family:Arial,sans-serif;max-width:420px;margin:auto;padding:24px;border-radius:16px;background:#f5f3ff">
+           <h2 style="margin:0 0 8px;color:#0E8F5B">TalkFav</h2>
+           <p>Hi ${String(user.name).replace(/[<>&"]/g, '')},</p>
+           <p>Use this code to confirm your email address. It expires in 15 minutes.</p>
+           <p style="font-size:32px;font-weight:bold;letter-spacing:6px;text-align:center;background:#fff;padding:14px;border-radius:12px">${code}</p>
+           <p style="color:#64748b;font-size:13px">If you didn't create a TalkFav account, you can ignore this email.</p>
+         </div>`);
+}
+
+app.post('/api/auth/verify-email', limitVerify, handle(async (req, res) => {
+    const uid = readTicket(req.body.ticket, 'verify');
+    if (!uid) return res.status(401).json({ message: 'This sign-in expired. Please log in again.', expired: true });
+    const user = (await db.query('SELECT * FROM users WHERE id = $1', [uid])).rows[0];
+    if (!user || user.banned) return res.status(401).json({ message: 'Please log in again.', expired: true });
+    if (!user.email_verified) {
+        const row = (await db.query('SELECT * FROM email_verifications WHERE user_id = $1', [uid])).rows[0];
+        if (!row || new Date(row.expires_at) < new Date() || row.attempts >= 5) {
+            return res.status(400).json({ message: 'This code has expired. Tap "Send a new code".', field: 'code' });
+        }
+        const code = String(req.body.code || '').trim();
+        if (row.code_hash !== codeHash(uid, 'verify:' + code)) {
+            await db.query('UPDATE email_verifications SET attempts = attempts + 1 WHERE user_id = $1', [uid]);
+            return res.status(400).json({ message: 'Wrong code. ' + Math.max(0, 4 - row.attempts) + ' tries left.', field: 'code' });
+        }
+        await db.query('UPDATE users SET email_verified = TRUE WHERE id = $1', [uid]);
+        await db.query('DELETE FROM email_verifications WHERE user_id = $1', [uid]);
+    }
+    res.status(200).json(await loginResult(user, req));
+}));
+
+app.post('/api/auth/verify-email/resend', limitVerify, handle(async (req, res) => {
+    const uid = readTicket(req.body.ticket, 'verify');
+    if (!uid) return res.status(401).json({ message: 'This sign-in expired. Please log in again.', expired: true });
+    const user = (await db.query('SELECT id, name, email, email_verified FROM users WHERE id = $1', [uid])).rows[0];
+    if (!user || user.email_verified || !mailReady) return res.status(200).json({ ok: true });
+    try { await sendVerifyCode(user, true); }
+    catch (e) {
+        if (e.wait) return res.status(429).json({ message: 'Please wait a minute before asking for a new code.' });
+        console.error('verify mail failed:', e.message);
+        return res.status(502).json({ message: 'Could not send the email. Please try again later.' });
+    }
+    res.status(200).json({ ok: true, message: 'A new code was sent to your email.' });
 }));
 
 // ==========================================
@@ -2969,8 +3083,9 @@ app.get('/api/chats/export', handle(async (req, res) => {
 const ADMIN_EMAILS = String(process.env.ADMIN_EMAILS || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
 async function isAdmin(userId) {
     if (!ADMIN_EMAILS.length) return false;
-    const r = await db.query('SELECT LOWER(email) AS e FROM users WHERE id = $1', [userId]);
-    return !!(r.rows[0] && ADMIN_EMAILS.includes(r.rows[0].e));
+    // email jachai kora thakte hobe: nahole keu admin er email diye account khule admin hoye jete parto
+    const r = await db.query('SELECT LOWER(email) AS e, email_verified FROM users WHERE id = $1', [userId]);
+    return !!(r.rows[0] && r.rows[0].email_verified && ADMIN_EMAILS.includes(r.rows[0].e));
 }
 const adminOnly = (fn) => handle(async (req, res) => {
     if (!(await isAdmin(req.userId))) return res.status(403).json({ message: 'Admins only.' });
@@ -2989,6 +3104,11 @@ app.get('/api/admin/stats', adminOnly(async (req, res) => {
         banned: await q('SELECT COUNT(*)::int AS n FROM users WHERE banned'),
         online: onlineUsers.size
     });
+}));
+
+// TRUST_PROXY thik ache kina dekhar jonno: "ip" jodi tomar ashol IP er sathe mile, setting thik
+app.get('/api/admin/my-ip', adminOnly(async (req, res) => {
+    res.status(200).json({ ip: clientIp(req), trust_proxy: app.get('trust proxy'), x_forwarded_for: req.headers['x-forwarded-for'] || null });
 }));
 
 app.get('/api/admin/reports', adminOnly(async (req, res) => {
@@ -3070,17 +3190,18 @@ app.post('/api/admin/errors/clear', adminOnly(async (req, res) => {
 const backupHash = (code) => crypto.createHash('sha256').update(String(code).replace(/[\s-]/g, '').toLowerCase() + ':' + JWT_SECRET).digest('hex');
 
 // login er majhpothe: password thik, ekhon 2FA code lagbe (5 minit er "ticket")
-function signTicket(userId) {
-    const payload = Buffer.from(JSON.stringify({ uid: userId, p: '2fa', exp: Date.now() + 5 * 60 * 1000 })).toString('base64url');
+function signTicket(userId, purpose) {
+    const p = purpose || '2fa';
+    const payload = Buffer.from(JSON.stringify({ uid: userId, p, exp: Date.now() + (p === 'verify' ? 20 : 5) * 60 * 1000 })).toString('base64url');
     const sig = crypto.createHmac('sha256', JWT_SECRET + ':2fa').update(payload).digest('base64url');
     return payload + '.' + sig;
 }
-function readTicket(ticket) {
+function readTicket(ticket, purpose) {
     const [payload, sig] = String(ticket || '').split('.');
     if (!payload || !sig) return null;
     const good = crypto.createHmac('sha256', JWT_SECRET + ':2fa').update(payload).digest('base64url');
     if (sig.length !== good.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(good))) return null;
-    try { const d = JSON.parse(Buffer.from(payload, 'base64url').toString()); return d.p === '2fa' && d.exp > Date.now() ? d.uid : null; } catch (e) { return null; }
+    try { const d = JSON.parse(Buffer.from(payload, 'base64url').toString()); return d.p === (purpose || '2fa') && d.exp > Date.now() ? d.uid : null; } catch (e) { return null; }
 }
 
 function publicUser(user, token) {
@@ -3264,7 +3385,8 @@ async function seedDemo() {
         const ex = await db.query('SELECT id FROM users WHERE LOWER(email) = $1', [p.email]);
         if (ex.rows.length) {
             ids.push(ex.rows[0].id);
-            await db.query('UPDATE users SET name = $1, bio = $2, is_demo = TRUE, banned = FALSE, totp_enabled = FALSE WHERE id = $3', [p.name, p.bio, ex.rows[0].id]);
+            await db.query(`UPDATE users SET name = $1, bio = $2, username = CASE WHEN EXISTS (SELECT 1 FROM users x WHERE LOWER(x.username) = $3 AND x.id <> $4) THEN username ELSE $3 END, avatar = NULL, cover = NULL, cover_public_id = NULL, links = NULL,
+                is_demo = TRUE, banned = FALSE, totp_enabled = FALSE WHERE id = $4`, [p.name, p.bio, p.username, ex.rows[0].id]);
         } else {
             const ins = await db.query(
                 'INSERT INTO users (name, email, phone, country, password, password_set, is_demo, bio, username) VALUES ($1, $2, $3, $4, $5, FALSE, TRUE, $6, $7) RETURNING id',

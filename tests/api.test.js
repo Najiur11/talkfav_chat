@@ -138,6 +138,21 @@ test('TalkFav API', { skip: !DB && 'DATABASE_URL_TEST is not set' }, async (t) =
         assert.equal(last.status, 429);
     });
 
+    await t.test('a fake X-Forwarded-For cannot dodge the login limit', async () => {
+        // proxy (Render) ashol IP ta shesh e jog kore; samner ongsho user nijei bodlate pare
+        let last;
+        for (let i = 0; i < 11; i++) last = await api('/api/login', { body: { email: C.email, password: 'nope' + i }, headers: { 'X-Forwarded-For': '1.2.3.' + i + ', 10.202.0.1' } });
+        assert.equal(last.status, 429);
+    });
+
+    await t.test('search never shows other people’s email', async () => {
+        const domain = await api('/api/users/search?query=' + encodeURIComponent('test.dev'), { token: C.token });
+        assert.equal(domain.users.length, 0, 'part of an email must not find people');
+        const exact = await api('/api/users/search?query=' + encodeURIComponent(A.email), { token: C.token });
+        assert.equal(exact.users.length, 1, 'the full email still finds the person');
+        assert.equal(exact.users[0].email, undefined);
+    });
+
     await t.test('two-step verification protects the login', async () => {
         const setup = await api('/api/2fa/setup', { token: B.token, body: {} });
         assert.ok(setup.secret);
@@ -159,5 +174,10 @@ test('TalkFav API', { skip: !DB && 'DATABASE_URL_TEST is not set' }, async (t) =
         assert.ok(friends.friends.length >= 2);
         assert.equal((await api('/api/users/delete', { token: d.user.token, body: { confirm: 'DELETE' } })).status, 403);
         assert.equal((await api('/api/friend-request/send', { token: d.user.token, body: { receiver_id: A.id } })).status, 403);
+        // shared account: keu nam / chhobi / username bodlate ba file tulte parbe na
+        assert.equal((await api('/api/users/profile', { token: d.user.token, body: { name: 'HACKED', username: 'hacked_demo' } })).status, 403);
+        assert.equal((await api('/api/users/avatar', { token: d.user.token, body: { avatar: null } })).status, 403);
+        assert.equal((await api('/api/upload/sign', { token: d.user.token, body: { kind: 'image', size: 10, name: 'a.jpg' } })).status, 403);
+        assert.equal((await api('/api/statuses', { token: d.user.token, body: { type: 'text', text: 'spam' } })).status, 403);
     });
 });
